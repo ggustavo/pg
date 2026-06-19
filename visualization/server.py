@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+import os
+import json
+import csv
+import xml.etree.ElementTree as ET
+from flask import Flask, jsonify, send_from_directory, make_response
+
+script_dir = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, static_folder=script_dir)
+
+def safe_int(val):
+    if val is None or val == "" or val == "null":
+        return 0
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return 0
+
+def parse_csv_row_robust(row):
+    if len(row) > 15:
+        # Comma decimal format (e.g. 23 columns instead of 12)
+        columns = [row[0]]
+        for i in range(1, len(row), 2):
+            if i + 1 < len(row):
+                columns.append(row[i] + "." + row[i+1])
+            else:
+                columns.append(row[i])
+        return columns
+    else:
+        # Standard dot decimal format
+        return row
+
+def parse_csv(csv_path):
+    time_series = []
+    if not os.path.exists(csv_path):
+        return time_series
+        
+    with open(csv_path, 'r') as f:
+        reader = csv.reader(f)
+        try:
+            header = next(reader)
+        except StopIteration:
+            return time_series
+            
+        actual_header = parse_csv_row_robust(header)
+        
+        time_idx = -1
+        throughput_idx = -1
+        latency_idx = -1
+        for i, col in enumerate(actual_header):
+            col_lower = col.lower()
+            if "time" in col_lower:
+                time_idx = i
+            elif "throughput" in col_lower:
+                throughput_idx = i
+            elif "latency" in col_lower and "average" in col_lower:
+                latency_idx = i
+        
+        if time_idx == -1: time_idx = 0
+        if throughput_idx == -1: throughput_idx = 1
+        if latency_idx == -1: latency_idx = 2
+
+        for row in reader:
+            if not row: continue
+            columns = parse_csv_row_robust(row)
+            if len(columns) > max(time_idx, throughput_idx, latency_idx):
+                try:
+                    time_series.append({
+                        "time": float(columns[time_idx]),
+                        "throughput": float(columns[throughput_idx]),
+                        "latency": float(columns[latency_idx])
+                    })
+                except ValueError:
+                    continue
+    return time_series
+
+def parse_metrics(metrics_json_path):
+    db_metrics = []
+    table_metrics = []
+    bgwriter_metrics = {}
+    pg_stat_io_metrics = []
+    
+    if not os.path.exists(metrics_json_path):
+        return db_metrics, table_metrics, bgwriter_metrics, pg_stat_io_metrics
+        
+    with open(metrics_json_path, 'r') as f:
+        try:
+            metrics_data = json.load(f)
+            
+            # pg_stat_database
+            if "pg_stat_database" in metrics_data:
+                for db in metrics_data["pg_stat_database"]:
+                    name = db.get("datname")
+                    read = safe_int(db.get("blks_read", 0))
+                    hit = safe_int(db.get("blks_hit", 0))
+                    total = read + hit
+                    ratio = (hit / total * 100) if total > 0 else 0
+                    
+                    db_entry = {
+                        "name": name if name else "System/Other",
+                        "read": read,
+                        "hit": hit,
+                        "ratio": round(ratio, 2)
+                    }
+                    
+                    # Copy all other columns dynamically
+                    for k, v in db.items():
+                        if k not in db_entry:
+                            if v is None:
+                                db_entry[k] = None
+                            else:
+                                try:
+                                    if '.' in str(v):
+                                        db_entry[k] = float(v)
+                                    else:
+                                        db_entry[k] = int(v)
+                                except ValueError:
+                                    db_entry[k] = v
+                                    
+                    db_metrics.append(db_entry)
+
+            # pg_statio_user_tables
+            if "pg_statio_user_tables" in metrics_data:
+                for tbl in metrics_data["pg_statio_user_tables"]:
+                    name = tbl.get("relname")
+                    h_read = safe_int(tbl.get("heap_blks_read", 0))
+                    h_hit = safe_int(tbl.get("heap_blks_hit", 0))
+                    h_total = h_read + h_hit
+                    h_ratio = (h_hit / h_total * 100) if h_total > 0 else 0
+
+                    i_read = safe_int(tbl.get("idx_blks_read", 0))
+                    i_hit = safe_int(tbl.get("idx_blks_hit", 0))
+                    i_total = i_read + i_hit
+                    i_ratio = (i_hit / i_total * 100) if i_total > 0 else 0
+
+                    table_metrics.append({
+                        "name": name,
+                        "heap_read": h_read,
+                        "heap_hit": h_hit,
+                        "heap_ratio": round(h_ratio, 2),
+                        "idx_read": i_read,
+                        "idx_hit": i_hit,
+                        "idx_ratio": round(i_ratio, 2)
+                    })
+
+            # pg_stat_bgwriter
+            if "pg_stat_bgwriter" in metrics_data and len(metrics_data["pg_stat_bgwriter"]) > 0:
+                bg = metrics_data["pg_stat_bgwriter"][0]
+                bgwriter_metrics = {
+                    "buffers_alloc": safe_int(bg.get("buffers_alloc", 0)),
+                    "buffers_clean": safe_int(bg.get("buffers_clean", 0)),
+                    "maxwritten_clean": safe_int(bg.get("maxwritten_clean", 0))
+                }
+
+            # pg_stat_io
+            if "pg_stat_io" in metrics_data:
+                for row in metrics_data["pg_stat_io"]:
+                    pg_stat_io_metrics.append({
+                        "backend_type": row.get("backend_type"),
+                        "object": row.get("object"),
+                        "context": row.get("context"),
+                        "reads": safe_int(row.get("reads")),
+                        "read_bytes": safe_int(row.get("read_bytes")),
+                        "read_time": float(row.get("read_time") or 0),
+                        "writes": safe_int(row.get("writes")),
+                        "write_bytes": safe_int(row.get("write_bytes")),
+                        "write_time": float(row.get("write_time") or 0),
+                        "hits": safe_int(row.get("hits")),
+                        "evictions": safe_int(row.get("evictions")),
+                        "reuses": safe_int(row.get("reuses")),
+                        "extends": safe_int(row.get("extends")),
+                        "extend_bytes": safe_int(row.get("extend_bytes")),
+                        "extend_time": float(row.get("extend_time") or 0),
+                        "writebacks": safe_int(row.get("writebacks")),
+                        "writeback_time": float(row.get("writeback_time") or 0),
+                        "fsyncs": safe_int(row.get("fsyncs")),
+                        "fsync_time": float(row.get("fsync_time") or 0),
+                    })
+        except Exception as e:
+            print(f"Warning parsing metrics JSON {metrics_json_path}: {e}")
+            
+    return db_metrics, table_metrics, bgwriter_metrics, pg_stat_io_metrics
+
+def parse_config_xml(xml_path):
+    config_data = {
+        "isolation": "N/A",
+        "batchsize": "N/A",
+        "scalefactor": "N/A",
+        "terminals": "N/A",
+        "works": []
+    }
+    if not os.path.exists(xml_path):
+        return config_data
+        
+    try:
+        tree = ET.parse(xml_path)
+        root = tree.getroot()
+        
+        isolation_node = root.find("isolation")
+        if isolation_node is not None:
+            config_data["isolation"] = isolation_node.text
+            
+        batch_node = root.find("batchsize")
+        if batch_node is not None:
+            config_data["batchsize"] = batch_node.text
+            
+        scale_node = root.find("scalefactor")
+        if scale_node is not None:
+            config_data["scalefactor"] = scale_node.text
+            
+        terminals_node = root.find("terminals")
+        if terminals_node is not None:
+            config_data["terminals"] = terminals_node.text
+            
+        works_node = root.find("works")
+        if works_node is not None:
+            for work_node in works_node.findall("work"):
+                work_info = {}
+                serial_node = work_node.find("serial")
+                if serial_node is not None and serial_node.text:
+                    work_info["serial"] = serial_node.text
+                
+                rate_node = work_node.find("rate")
+                if rate_node is not None and rate_node.text:
+                    work_info["rate"] = rate_node.text
+                    
+                time_node = work_node.find("time")
+                if time_node is not None and time_node.text:
+                    work_info["time"] = time_node.text
+                
+                if work_info:
+                    config_data["works"].append(work_info)
+    except Exception as e:
+        print(f"Warning parsing config XML {xml_path}: {e}")
+        
+    return config_data
+
+def parse_params_json(params_path):
+    param_keys = [
+        "bgwriter_delay",
+        "bgwriter_flush_after",
+        "bgwriter_lru_maxpages",
+        "bgwriter_lru_multiplier",
+        "block_size",
+        "shared_buffers",
+        "vacuum_buffer_usage_limit",
+        "work_mem",
+        "hash_mem_multiplier",
+        "maintenance_work_mem",
+        "wal_buffers",
+        "plan_cache_mode",
+        "effective_cache_size",
+        "checkpoint_timeout",
+        "checkpoint_warning",
+        "max_wal_size",
+        "autovacuum",
+        "autovacuum_naptime"
+    ]
+    params_data = {k: "N/A" for k in param_keys}
+    if not os.path.exists(params_path):
+        return params_data
+        
+    try:
+        with open(params_path, 'r') as f:
+            data = json.load(f)
+            for k in param_keys:
+                if k in data:
+                    val = data[k]
+                    if k == "autovacuum":
+                        params_data[k] = "on" if str(val).lower() in ["on", "true", "yes", "1"] else "off"
+                    else:
+                        params_data[k] = str(val)
+    except Exception as e:
+        print(f"Warning parsing params JSON {params_path}: {e}")
+        
+    return params_data
+
+def compile_experiments_dict():
+    script_dir = os.path.dirname(os.path.abspath(__file__)) # /Users/gustavo/pg/visualization
+    project_root = os.path.dirname(script_dir) # /Users/gustavo/pg
+    results_root = os.path.join(project_root, "benchbase-postgres", "results")
+    experiments = {}
+    
+    if not os.path.exists(results_root):
+        return experiments
+
+    for root, dirs, files in os.walk(results_root):
+        for file in files:
+            if file.endswith(".results.csv"):
+                csv_path = os.path.join(root, file)
+                rel_path = os.path.relpath(root, results_root)
+                parts = rel_path.split(os.sep)
+                
+                if len(parts) >= 3:
+                    workload = parts[0]
+                    port_str = parts[1]
+                    timestamp = parts[2]
+                else:
+                    workload = "unknown"
+                    if len(parts) >= 2:
+                        port_str = parts[0]
+                        timestamp = parts[1]
+                    else:
+                        port_str = "port_5432"
+                        timestamp = parts[0]
+
+                db_name = "Base (5432)" if "5432" in port_str else ("New (5433)" if "5433" in port_str else port_str)
+
+                prefix = csv_path[:-12]
+                summary_path = prefix + ".summary.json"
+                metrics_path = prefix + ".metrics.json"
+                config_path = prefix + ".config.xml"
+                params_path = prefix + ".params.json"
+
+                overall_time_series = parse_csv(csv_path)
+                
+                tx_time_series = {}
+                prefix_basename = os.path.basename(prefix)
+                for f in os.listdir(root):
+                    if f.startswith(prefix_basename + ".results.") and f.endswith(".csv") and not f.endswith(".results.csv"):
+                        tx_name = f[len(prefix_basename) + 9 : -4]
+                        tx_csv_path = os.path.join(root, f)
+                        tx_time_series[tx_name] = parse_csv(tx_csv_path)
+
+                db_metrics, table_metrics, bgwriter, pg_stat_io = parse_metrics(metrics_path)
+                
+                summary = {}
+                if os.path.exists(summary_path):
+                    with open(summary_path, 'r') as f:
+                        try:
+                            summary = json.load(f)
+                        except:
+                            pass
+
+                if workload not in experiments:
+                    experiments[workload] = {}
+                if db_name not in experiments[workload]:
+                    experiments[workload][db_name] = {}
+                    
+                config_xml_data = parse_config_xml(config_path)
+                db_params_data = parse_params_json(params_path)
+
+                experiments[workload][db_name][timestamp] = {
+                    "summary": summary,
+                    "time_series": {
+                        "overall": overall_time_series,
+                        "transactions": tx_time_series
+                    },
+                    "db_metrics": db_metrics,
+                    "table_metrics": table_metrics,
+                    "bgwriter": bgwriter,
+                    "pg_stat_io": pg_stat_io,
+                    "config": config_xml_data,
+                    "db_params": db_params_data
+                }
+    return experiments
+
+@app.route('/')
+def index():
+    response = make_response(send_from_directory(script_dir, 'dashboard.html'))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+@app.route('/api/experiments')
+def get_experiments():
+    data = compile_experiments_dict()
+    response = jsonify(data)
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+if __name__ == '__main__':
+    print("=== Starting Flask Dashboard Server ===")
+    print("Open http://localhost:5050/ in your browser to view the side-by-side comparison.")
+    print("Press Ctrl+C to stop.")
+    app.run(host='0.0.0.0', port=5050, debug=True)
