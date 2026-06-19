@@ -4,4 +4,3 @@ PG18_BASE/
 PG18_NEW/
 benchbase-postgres/
 visualization/venv/
-visualization/*.zip
