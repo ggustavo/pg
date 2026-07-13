@@ -35,13 +35,13 @@ else
 fi
 
 # Clean previous build artifacts if clean is forced
-if [ "$FORCE_CLEAN" = true ] && [ -f Makefile ]; then
+if [ "$FORCE_CLEAN" = true ] && [ -f GNUmakefile ]; then
     echo "Cleaning old build artifacts (full clean)..."
     make distclean || true
 fi
 
-# Configure if Makefile doesn't exist
-if [ ! -f Makefile ]; then
+# Configure if GNUmakefile doesn't exist
+if [ ! -f GNUmakefile ]; then
     echo "Configuring Postgres build (installing to $INSTALL_DIR)..."
     mkdir -p "$INSTALL_DIR"
     # Try configuring with default options first, fallback to --without-icu if it fails
@@ -57,8 +57,9 @@ if [ ! -f Makefile ]; then
         fi
     fi
 else
-    echo "Makefile already exists. Skipping configure step (doing incremental build)."
+    echo "GNUmakefile already exists. Skipping configure step (doing incremental build)."
 fi
+
 
 echo "Compiling Postgres with $NUM_CORES parallel jobs..."
 make -j "$NUM_CORES"
