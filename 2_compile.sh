@@ -6,22 +6,37 @@ set -e
 # Get the directory where this script is located
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-POSTGRES_DIR="$SCRIPT_DIR/PG18_NEW"
-INSTALL_DIR="$SCRIPT_DIR/PG18_NEW/tmp_install"
+TARGET=$1
+if [ -z "$TARGET" ]; then
+    echo "Usage: $0 <target> [--clean|-c]"
+    echo "  target: 'base' or 'new'"
+    exit 1
+fi
+
+if [ "$TARGET" = "base" ]; then
+    DB_NAME="PG18_BASE"
+elif [ "$TARGET" = "new" ]; then
+    DB_NAME="PG18_NEW"
+else
+    echo "Error: Invalid target '$TARGET'. Use 'base' or 'new'."
+    exit 1
+fi
+
+POSTGRES_DIR="$SCRIPT_DIR/$DB_NAME"
+INSTALL_DIR="$SCRIPT_DIR/$DB_NAME/tmp_install"
 
 FORCE_CLEAN=false
-for arg in "$@"; do
+for arg in "${@:2}"; do
     if [ "$arg" = "--clean" ] || [ "$arg" = "-c" ]; then
         FORCE_CLEAN=true
     fi
 done
 
-echo "=== Compiling Postgres (PG18_NEW) ==="
+echo "=== Compiling Postgres ($DB_NAME) ==="
 
 # Check if Postgres directory exists
 if [ ! -d "$POSTGRES_DIR" ]; then
     echo "Error: Postgres directory not found at $POSTGRES_DIR."
-    echo "Please run 1_clone.sh first."
     exit 1
 fi
 
@@ -59,7 +74,6 @@ if [ ! -f GNUmakefile ]; then
 else
     echo "GNUmakefile already exists. Skipping configure step (doing incremental build)."
 fi
-
 
 echo "Compiling Postgres with $NUM_CORES parallel jobs..."
 make -j "$NUM_CORES"

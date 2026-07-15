@@ -418,19 +418,21 @@
                     <!-- Base Server -->
                     <div class="db-status-card">
                         <div class="db-name">PG18_BASE</div>
-                        <div class="db-badge badge-unknown" id="status-base-badge">Checking...</div>
+                        <div class="db-badge badge-unknown" id="status-base-badge">UNKNOWN</div>
                         <div class="db-actions">
                             <button class="btn btn-success btn-sm" id="btn-start-base" onclick="runAction('start_base')">▶ Start (5432)</button>
                             <button class="btn btn-danger btn-sm" id="btn-stop-base" onclick="runAction('stop_base')">■ Stop (5432)</button>
+                            <button class="btn btn-outline btn-sm" id="btn-status-base" onclick="runAction('status_base')" style="margin-top: 4px; font-size: 0.85rem; padding: 8px;">🔍 Status & Sizes</button>
                         </div>
                     </div>
                     <!-- New Server -->
                     <div class="db-status-card">
                         <div class="db-name">PG18_NEW</div>
-                        <div class="db-badge badge-unknown" id="status-new-badge">Checking...</div>
+                        <div class="db-badge badge-unknown" id="status-new-badge">UNKNOWN</div>
                         <div class="db-actions">
                             <button class="btn btn-success btn-sm" id="btn-start-new" onclick="runAction('start_new')">▶ Start (5433)</button>
                             <button class="btn btn-danger btn-sm" id="btn-stop-new" onclick="runAction('stop_new')">■ Stop (5433)</button>
+                            <button class="btn btn-outline btn-sm" id="btn-status-new" onclick="runAction('status_new')" style="margin-top: 4px; font-size: 0.85rem; padding: 8px;">🔍 Status & Sizes</button>
                         </div>
                     </div>
                 </div>
@@ -516,11 +518,10 @@ Click any action button on the left to start compiling, managing servers, or exe
     <script>
         let eventSource = null;
         let activeTaskId = null;
-        let dbStatusInterval = null;
 
         document.addEventListener('DOMContentLoaded', () => {
+            // Check once on load to populate state, no recurring interval/polling
             checkDBStatuses();
-            dbStatusInterval = setInterval(checkDBStatuses, 5000);
         });
 
         function appendLine(text, styleClass = '') {
@@ -550,8 +551,8 @@ Click any action button on the left to start compiling, managing servers, or exe
 
         function setRunningState(running, cmdName = '') {
             const runButtons = [
-                'btn-start-base', 'btn-stop-base',
-                'btn-start-new', 'btn-stop-new',
+                'btn-start-base', 'btn-stop-base', 'btn-status-base',
+                'btn-start-new', 'btn-stop-new', 'btn-status-new',
                 'btn-compile-base', 'btn-compile-new',
                 'btn-load-bench', 'btn-run-bench'
             ];

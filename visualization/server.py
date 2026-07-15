@@ -476,11 +476,11 @@ def run_command_api():
     
     cmd = []
     if action == "compile_base":
-        cmd = ["./2_compile_base.sh"]
+        cmd = ["./2_compile.sh", "base"]
         if req_data.get("clean"):
             cmd.append("--clean")
     elif action == "compile_new":
-        cmd = ["./2_compile_new.sh"]
+        cmd = ["./2_compile.sh", "new"]
         if req_data.get("clean"):
             cmd.append("--clean")
     elif action == "start_base":
@@ -491,6 +491,10 @@ def run_command_api():
         cmd = ["./start.sh", "5433"]
     elif action == "stop_new":
         cmd = ["./stop.sh", "5433"]
+    elif action == "status_base":
+        cmd = ["./status.sh", "5432"]
+    elif action == "status_new":
+        cmd = ["./status.sh", "5433"]
     elif action == "load_bench":
         workload = req_data.get("workload")
         port = req_data.get("port")
@@ -508,6 +512,7 @@ def run_command_api():
         
     task_id = task_manager.run_task(cmd, project_root)
     return jsonify({"task_id": task_id, "name": " ".join(cmd)})
+
 
 @app.route('/api/stream/<task_id>')
 def stream_task(task_id):
