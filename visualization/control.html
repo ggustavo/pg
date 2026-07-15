@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PostgreSQL Benchmark Control Panel</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --card-bg: rgba(255, 255, 255, 0.02);
+            --card-border: rgba(255, 255, 255, 0.08);
+            --primary: #4f46e5;
+            --primary-hover: #6366f1;
+            --secondary: #06b6d4;
+            --secondary-hover: #22d3ee;
+            --success: #10b981;
+            --success-hover: #34d399;
+            --danger: #ef4444;
+            --danger-hover: #f87171;
+            --text-color: #f3f4f6;
+            --text-muted: #9ca3af;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Outfit', sans-serif;
+            font-size: 16px;
+            margin: 0;
+            padding: 30px;
+        }
+
+        header {
+            max-width: 1600px;
+            margin: 0 auto 30px auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-title h1 {
+            font-weight: 800;
+            font-size: 2.8rem;
+            margin: 0 0 5px 0;
+            background: linear-gradient(135deg, #fff 30%, #a5b4fc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header-title .subtitle {
+            color: var(--text-muted);
+            font-size: 1.1rem;
+        }
+
+        .btn {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 600;
+            font-size: 1rem;
+            padding: 12px 24px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            text-decoration: none;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--card-border);
+            color: var(--text-color);
+        }
+
+        .btn-outline:hover {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: var(--text-muted);
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: #fff;
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: var(--secondary);
+            color: #fff;
+        }
+
+        .btn-secondary:hover {
+            background: var(--secondary-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn-success {
+            background: var(--success);
+            color: #fff;
+        }
+
+        .btn-success:hover {
+            background: var(--success-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .btn-danger:hover {
+            background: var(--danger-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn:disabled {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-muted);
+            cursor: not-allowed;
+            transform: none !important;
+            border: 1px solid transparent;
+        }
+
+        .control-grid {
+            display: grid;
+            grid-template-columns: 450px 1fr;
+            gap: 30px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        @media (max-width: 1100px) {
+            .control-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel-column {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            backdrop-filter: blur(10px);
+            transition: border-color 0.3s;
+        }
+
+        .card:hover {
+            border-color: rgba(255, 255, 255, 0.12);
+        }
+
+        .card-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+            margin: 0 0 20px 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border-bottom: 1px solid var(--card-border);
+            padding-bottom: 12px;
+        }
+
+        .control-row {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+
+        .control-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .control-group label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .form-select, .form-input {
+            background: #111827;
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            color: #fff;
+            padding: 12px;
+            font-family: 'Outfit', sans-serif;
+            font-size: 1rem;
+            outline: none;
+            cursor: pointer;
+            transition: border-color 0.2s;
+        }
+
+        .form-select:focus, .form-input:focus {
+            border-color: var(--secondary);
+        }
+
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            font-size: 0.95rem;
+            user-select: none;
+        }
+
+        .checkbox-group input {
+            cursor: pointer;
+            width: 18px;
+            height: 18px;
+            accent-color: var(--primary);
+        }
+
+        .db-status-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        .db-status-card {
+            background: rgba(255, 255, 255, 0.01);
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .db-name {
+            font-weight: 600;
+            font-size: 1.1rem;
+            margin-bottom: 8px;
+        }
+
+        .db-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 20px;
+            text-transform: uppercase;
+            margin-bottom: 12px;
+        }
+
+        .badge-unknown {
+            background: rgba(156, 163, 175, 0.15);
+            color: #d1d5db;
+        }
+
+        .badge-running {
+            background: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+        }
+
+        .badge-stopped {
+            background: rgba(239, 68, 68, 0.15);
+            color: #f87171;
+        }
+
+        .db-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        /* Console styling */
+        .console-card {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 160px);
+            min-height: 500px;
+        }
+
+        .console-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            border-bottom: 1px solid var(--card-border);
+            padding-bottom: 12px;
+        }
+
+        .console-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .console-spinner {
+            width: 18px;
+            height: 18px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--secondary);
+            animation: spin 1s ease-in-out infinite;
+            display: none;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .console-status-text {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .console-controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        .terminal-container {
+            background-color: #030712;
+            border: 1px solid #1f2937;
+            border-radius: 12px;
+            flex-grow: 1;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        .terminal-body {
+            padding: 15px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.9rem;
+            line-height: 1.5;
+            color: #f3f4f6;
+            overflow-y: auto;
+            flex-grow: 1;
+            white-space: pre-wrap;
+            word-break: break-all;
+            user-select: text;
+        }
+
+        .terminal-line {
+            margin: 0;
+            padding: 0;
+        }
+
+        .terminal-info-line {
+            color: var(--secondary);
+            font-weight: bold;
+        }
+
+        .terminal-error-line {
+            color: var(--danger);
+            font-weight: bold;
+        }
+
+        .terminal-success-line {
+            color: var(--success);
+            font-weight: bold;
+        }
+
+        .terminal-warning-line {
+            color: #f59e0b;
+        }
+
+        .terminal-footer {
+            background-color: #090d16;
+            border-top: 1px solid #1f2937;
+            padding: 8px 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .terminal-footer-opts {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-title">
+            <h1>PostgreSQL Benchmark Control Panel</h1>
+            <div class="subtitle">Compile, manage, and benchmark your local databases in real-time</div>
+        </div>
+        <div>
+            <a href="/" class="btn btn-outline">📊 Back to Dashboard</a>
+        </div>
+    </header>
+
+    <div class="control-grid">
+        <!-- Control Panels -->
+        <div class="panel-column">
+            <!-- Server Management -->
+            <div class="card">
+                <h2 class="card-title">🔌 Database Server Management</h2>
+                <div class="db-status-container">
+                    <!-- Base Server -->
+                    <div class="db-status-card">
+                        <div class="db-name">PG18_BASE</div>
+                        <div class="db-badge badge-unknown" id="status-base-badge">Checking...</div>
+                        <div class="db-actions">
+                            <button class="btn btn-success btn-sm" id="btn-start-base" onclick="runAction('start_base')">▶ Start (5432)</button>
+                            <button class="btn btn-danger btn-sm" id="btn-stop-base" onclick="runAction('stop_base')">■ Stop (5432)</button>
+                        </div>
+                    </div>
+                    <!-- New Server -->
+                    <div class="db-status-card">
+                        <div class="db-name">PG18_NEW</div>
+                        <div class="db-badge badge-unknown" id="status-new-badge">Checking...</div>
+                        <div class="db-actions">
+                            <button class="btn btn-success btn-sm" id="btn-start-new" onclick="runAction('start_new')">▶ Start (5433)</button>
+                            <button class="btn btn-danger btn-sm" id="btn-stop-new" onclick="runAction('stop_new')">■ Stop (5433)</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Compilation -->
+            <div class="card">
+                <h2 class="card-title">🛠️ Compilation Controller</h2>
+                <div class="control-row">
+                    <label class="checkbox-group">
+                        <input type="checkbox" id="clean-build">
+                        <span>Full Clean Build (<code>--clean</code> / deletes database data)</span>
+                    </label>
+                </div>
+                <div class="control-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                    <button class="btn btn-primary" id="btn-compile-base" onclick="runCompile('compile_base')">⚙ Compile Base</button>
+                    <button class="btn btn-primary" id="btn-compile-new" onclick="runCompile('compile_new')">⚙ Compile New</button>
+                </div>
+            </div>
+
+            <!-- Benchmark Loading and Executing -->
+            <div class="card">
+                <h2 class="card-title">🚀 Benchmark Operations</h2>
+                <div class="control-row">
+                    <div class="control-group">
+                        <label for="workload-select">Workload</label>
+                        <select class="form-select" id="workload-select">
+                            <option value="tpch">TPC-H (Analítico / OLAP)</option>
+                            <option value="tpcc">TPC-C (Transacional / OLTP)</option>
+                            <option value="ycsb">YCSB (Key-Value Store)</option>
+                            <option value="all">ALL (Only for loader)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="control-row">
+                    <div class="control-group">
+                        <label for="port-select">Database Instance (Port)</label>
+                        <select class="form-select" id="port-select">
+                            <option value="5433">PG18_NEW (Port 5433)</option>
+                            <option value="5432">PG18_BASE (Port 5432)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="control-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                    <button class="btn btn-secondary" id="btn-load-bench" onclick="runBenchmark('load_bench')">📥 Load Data</button>
+                    <button class="btn btn-success" id="btn-run-bench" onclick="runBenchmark('run_bench')">⚡ Run Test</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Terminal Window -->
+        <div class="panel-column">
+            <div class="card console-card">
+                <div class="console-header">
+                    <div class="console-info">
+                        <div class="console-spinner" id="active-spinner"></div>
+                        <span class="console-status-text" id="status-text">Terminal Idle</span>
+                    </div>
+                    <div class="console-controls">
+                        <button class="btn btn-outline btn-sm" onclick="copyConsoleLog()">📋 Copy Log</button>
+                        <button class="btn btn-outline btn-sm" onclick="clearConsole()">🧹 Clear</button>
+                        <button class="btn btn-danger btn-sm" id="btn-kill" onclick="killActiveTask()" disabled>⛔ Stop Task</button>
+                    </div>
+                </div>
+
+                <div class="terminal-container">
+                    <div class="terminal-body" id="terminal-content">Welcome to the PostgreSQL Benchmark Terminal!
+Click any action button on the left to start compiling, managing servers, or executing benchmark workloads. Script output will stream here in real-time.</div>
+                    <div class="terminal-footer">
+                        <span id="running-cmd-label">No active command</span>
+                        <div class="terminal-footer-opts">
+                            <label class="checkbox-group" style="font-size: 0.8rem;">
+                                <input type="checkbox" id="auto-scroll" checked>
+                                <span>Auto-scroll</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let eventSource = null;
+        let activeTaskId = null;
+        let dbStatusInterval = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            checkDBStatuses();
+            dbStatusInterval = setInterval(checkDBStatuses, 5000);
+        });
+
+        function appendLine(text, styleClass = '') {
+            const container = document.getElementById('terminal-content');
+            const lineEl = document.createElement('div');
+            lineEl.className = 'terminal-line ' + styleClass;
+            lineEl.textContent = text;
+            container.appendChild(lineEl);
+
+            if (document.getElementById('auto-scroll').checked) {
+                container.scrollTop = container.scrollHeight;
+            }
+        }
+
+        function clearConsole() {
+            document.getElementById('terminal-content').innerHTML = '';
+        }
+
+        function copyConsoleLog() {
+            const content = document.getElementById('terminal-content').textContent;
+            navigator.clipboard.writeText(content).then(() => {
+                alert('Console output copied to clipboard!');
+            }).catch(err => {
+                alert('Could not copy text: ' + err);
+            });
+        }
+
+        function setRunningState(running, cmdName = '') {
+            const runButtons = [
+                'btn-start-base', 'btn-stop-base',
+                'btn-start-new', 'btn-stop-new',
+                'btn-compile-base', 'btn-compile-new',
+                'btn-load-bench', 'btn-run-bench'
+            ];
+
+            runButtons.forEach(id => {
+                document.getElementById(id).disabled = running;
+            });
+
+            document.getElementById('btn-kill').disabled = !running;
+            
+            const spinner = document.getElementById('active-spinner');
+            const statusText = document.getElementById('status-text');
+            const cmdLabel = document.getElementById('running-cmd-label');
+
+            if (running) {
+                spinner.style.display = 'block';
+                statusText.textContent = 'Executing...';
+                statusText.style.color = 'var(--secondary)';
+                cmdLabel.textContent = 'Active: ' + cmdName;
+            } else {
+                spinner.style.display = 'none';
+                statusText.textContent = 'Terminal Idle';
+                statusText.style.color = 'var(--text-muted)';
+                cmdLabel.textContent = 'No active command';
+                activeTaskId = null;
+                checkDBStatuses();
+            }
+        }
+
+        function triggerStream(taskId, cmdName) {
+            activeTaskId = taskId;
+            setRunningState(true, cmdName);
+            clearConsole();
+            appendLine(`>>> Starting command: ${cmdName} <<<`, 'terminal-info-line');
+            appendLine(`>>> Task ID: ${taskId} <<<\n`, 'terminal-info-line');
+
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            eventSource = new EventSource(`/api/stream/${taskId}`);
+
+            eventSource.onmessage = function(e) {
+                try {
+                    const line = JSON.parse(e.data);
+                    // Filter out carriage returns
+                    const cleanLine = line.replace(/\r/g, '');
+                    if (cleanLine.toLowerCase().includes('error') || cleanLine.toLowerCase().includes('failed')) {
+                        appendLine(cleanLine, 'terminal-warning-line');
+                    } else {
+                        appendLine(cleanLine);
+                    }
+                } catch (err) {
+                    appendLine(e.data);
+                }
+            };
+
+            eventSource.addEventListener('status', function(e) {
+                const status = e.data;
+                if (status === 'completed') {
+                    appendLine(`\n>>> TASK COMPLETED SUCCESSFULLY <<<`, 'terminal-success-line');
+                } else if (status === 'killed') {
+                    appendLine(`\n>>> TASK TERMINATED BY USER <<<`, 'terminal-error-line');
+                } else {
+                    appendLine(`\n>>> TASK FAILED WITH STATUS: ${status.toUpperCase()} <<<`, 'terminal-error-line');
+                }
+                eventSource.close();
+                eventSource = null;
+                setRunningState(false);
+            });
+
+            eventSource.onerror = function(e) {
+                // If the stream finished, status event will close it. If it disconnected, handle it.
+                if (eventSource) {
+                    appendLine(`\n[Terminal: Stream disconnected or finished]`, 'terminal-info-line');
+                    eventSource.close();
+                    eventSource = null;
+                    setRunningState(false);
+                }
+            };
+        }
+
+        async function runAction(action) {
+            try {
+                const response = await fetch('/api/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action })
+                });
+                const data = await response.json();
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    triggerStream(data.task_id, data.name);
+                }
+            } catch (err) {
+                alert('Network error triggered: ' + err);
+            }
+        }
+
+        async function runCompile(action) {
+            const clean = document.getElementById('clean-build').checked;
+            try {
+                const response = await fetch('/api/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, clean })
+                });
+                const data = await response.json();
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    triggerStream(data.task_id, data.name);
+                }
+            } catch (err) {
+                alert('Network error triggered: ' + err);
+            }
+        }
+
+        async function runBenchmark(action) {
+            const workload = document.getElementById('workload-select').value;
+            const port = document.getElementById('port-select').value;
+            
+            if (action === 'run_bench' && workload === 'all') {
+                alert('The "ALL" option is only valid for loading data, not for running benchmark tests directly. Please select a specific workload (tpch, tpcc, ycsb).');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, workload, port })
+                });
+                const data = await response.json();
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    triggerStream(data.task_id, data.name);
+                }
+            } catch (err) {
+                alert('Network error triggered: ' + err);
+            }
+        }
+
+        async function killActiveTask() {
+            if (!activeTaskId) return;
+            if (!confirm('Are you sure you want to stop this task? This will terminate the running command.')) return;
+
+            try {
+                const response = await fetch(`/api/tasks/${activeTaskId}/kill`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                if (data.error) {
+                    alert('Error terminating task: ' + data.error);
+                }
+            } catch (err) {
+                alert('Error connecting to terminate task: ' + err);
+            }
+        }
+
+        async function checkDBStatuses() {
+            try {
+                const response = await fetch('/api/db-status');
+                const data = await response.json();
+                
+                const baseBadge = document.getElementById('status-base-badge');
+                if (data.base === 'running') {
+                    baseBadge.textContent = 'ONLINE';
+                    baseBadge.className = 'db-badge badge-running';
+                } else {
+                    baseBadge.textContent = 'OFFLINE';
+                    baseBadge.className = 'db-badge badge-stopped';
+                }
+
+                const newBadge = document.getElementById('status-new-badge');
+                if (data.new === 'running') {
+                    newBadge.textContent = 'ONLINE';
+                    newBadge.className = 'db-badge badge-running';
+                } else {
+                    newBadge.textContent = 'OFFLINE';
+                    newBadge.className = 'db-badge badge-stopped';
+                }
+            } catch (err) {
+                console.error('Error fetching database status:', err);
+            }
+        }
+    </script>
+</body>
+</html>

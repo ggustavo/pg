@@ -116,7 +116,7 @@
             margin-bottom: 10px;
         }
         .kpi-value {
-            font-size: 2.8rem;
+            font-size: 2.6rem;
             font-weight: 800;
             background: linear-gradient(135deg, #fff 50%, var(--secondary) 100%);
             -webkit-background-clip: text;
@@ -353,10 +353,16 @@
     <div id="error-banner" style="display:none; background: #ef4444; color: #fff; padding: 15px; text-align: center; font-weight: 600; border-radius: 8px; margin: 10px auto; max-width: 1600px;">
         Warning: Failed to load experiment data. Make sure the 'experiments.js' file exists in the correct directory and benchmarks have been executed.
     </div>
-    <header>
-        <h1>Side-by-Side Performance Dashboard</h1>
-        <div class="subtitle">Select and compare Shared Buffer Cache and Throughput performance of different experiments</div>
+    <header style="display: flex; justify-content: space-between; align-items: center; max-width: 1600px; margin: 0 auto 30px auto; text-align: left;">
+        <div>
+            <h1 style="margin: 0 0 10px 0;">Side-by-Side Performance Dashboard</h1>
+            <div class="subtitle">Select and compare Shared Buffer Cache and Throughput performance of different experiments</div>
+        </div>
+        <div>
+            <a href="/control" target="_blank" style="font-family: 'Outfit', sans-serif; font-weight: 600; font-size: 1.1rem; padding: 12px 24px; border-radius: 8px; background: var(--primary); color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s ease-in-out; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);" onmouseover="this.style.background='#6366f1'; this.style.transform='translateY(-1px)';" onmouseout="this.style.background='var(--primary)'; this.style.transform='none';">⚙️ Control Panel</a>
+        </div>
     </header>
+
 
     <div class="dashboard-grid">
         <!-- LEFT EXPERIMENT -->

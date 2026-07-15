@@ -1,12 +1,77 @@
-#!/usr/bin/env python3
 import os
 import json
 import csv
 import xml.etree.ElementTree as ET
-from flask import Flask, jsonify, send_from_directory, make_response
+import subprocess
+import threading
+import uuid
+import queue
+import socket
+from flask import Flask, jsonify, send_from_directory, make_response, request, Response
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
+project_root = os.path.dirname(script_dir)
 app = Flask(__name__, static_folder=script_dir)
+
+class TaskManager:
+    def __init__(self):
+        self.tasks = {}
+
+    def run_task(self, command_args, cwd):
+        task_id = str(uuid.uuid4())
+        q = queue.Queue()
+        
+        try:
+            process = subprocess.Popen(
+                command_args,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                cwd=cwd,
+                text=True,
+                bufsize=1,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"}
+            )
+        except Exception as e:
+            self.tasks[task_id] = {
+                "status": "failed",
+                "output": [f"Error starting process: {e}\n"],
+                "name": " ".join(command_args)
+            }
+            return task_id
+
+        self.tasks[task_id] = {
+            "process": process,
+            "queue": q,
+            "status": "running",
+            "name": " ".join(command_args),
+            "output": []
+        }
+
+        def reader_thread(proc, q, tid):
+            for line in iter(proc.stdout.readline, ''):
+                q.put(line)
+                self.tasks[tid]["output"].append(line)
+            proc.stdout.close()
+            return_code = proc.wait()
+            self.tasks[tid]["status"] = "completed" if return_code == 0 else "failed"
+            q.put(None)
+
+        t = threading.Thread(target=reader_thread, args=(process, q, task_id))
+        t.daemon = True
+        t.start()
+        return task_id
+
+task_manager = TaskManager()
+
+def is_db_running(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.2)
+    try:
+        s.connect(('127.0.0.1', int(port)))
+        s.close()
+        return "running"
+    except Exception:
+        return "stopped"
 
 def safe_int(val):
     if val is None or val == "" or val == "null":
@@ -59,7 +124,7 @@ def parse_csv(csv_path):
         if time_idx == -1: time_idx = 0
         if throughput_idx == -1: throughput_idx = 1
         if latency_idx == -1: latency_idx = 2
-
+ 
         for row in reader:
             if not row: continue
             columns = parse_csv_row_robust(row)
@@ -73,7 +138,7 @@ def parse_csv(csv_path):
                 except ValueError:
                     continue
     return time_series
-
+ 
 def parse_metrics(metrics_json_path):
     db_metrics = []
     table_metrics = []
@@ -118,7 +183,7 @@ def parse_metrics(metrics_json_path):
                                     db_entry[k] = v
                                     
                     db_metrics.append(db_entry)
-
+ 
             # pg_statio_user_tables
             if "pg_statio_user_tables" in metrics_data:
                 for tbl in metrics_data["pg_statio_user_tables"]:
@@ -127,12 +192,12 @@ def parse_metrics(metrics_json_path):
                     h_hit = safe_int(tbl.get("heap_blks_hit", 0))
                     h_total = h_read + h_hit
                     h_ratio = (h_hit / h_total * 100) if h_total > 0 else 0
-
+ 
                     i_read = safe_int(tbl.get("idx_blks_read", 0))
                     i_hit = safe_int(tbl.get("idx_blks_hit", 0))
                     i_total = i_read + i_hit
                     i_ratio = (i_hit / i_total * 100) if i_total > 0 else 0
-
+ 
                     table_metrics.append({
                         "name": name,
                         "heap_read": h_read,
@@ -142,7 +207,7 @@ def parse_metrics(metrics_json_path):
                         "idx_hit": i_hit,
                         "idx_ratio": round(i_ratio, 2)
                     })
-
+ 
             # pg_stat_bgwriter
             if "pg_stat_bgwriter" in metrics_data and len(metrics_data["pg_stat_bgwriter"]) > 0:
                 bg = metrics_data["pg_stat_bgwriter"][0]
@@ -151,7 +216,7 @@ def parse_metrics(metrics_json_path):
                     "buffers_clean": safe_int(bg.get("buffers_clean", 0)),
                     "maxwritten_clean": safe_int(bg.get("maxwritten_clean", 0))
                 }
-
+ 
             # pg_stat_io
             if "pg_stat_io" in metrics_data:
                 for row in metrics_data["pg_stat_io"]:
@@ -180,7 +245,7 @@ def parse_metrics(metrics_json_path):
             print(f"Warning parsing metrics JSON {metrics_json_path}: {e}")
             
     return db_metrics, table_metrics, bgwriter_metrics, pg_stat_io_metrics
-
+ 
 def parse_config_xml(xml_path):
     config_data = {
         "isolation": "N/A",
@@ -234,7 +299,7 @@ def parse_config_xml(xml_path):
         print(f"Warning parsing config XML {xml_path}: {e}")
         
     return config_data
-
+ 
 def parse_params_json(params_path):
     param_keys = [
         "bgwriter_delay",
@@ -274,16 +339,14 @@ def parse_params_json(params_path):
         print(f"Warning parsing params JSON {params_path}: {e}")
         
     return params_data
-
+ 
 def compile_experiments_dict():
-    script_dir = os.path.dirname(os.path.abspath(__file__)) # /Users/gustavo/pg/visualization
-    project_root = os.path.dirname(script_dir) # /Users/gustavo/pg
     results_root = os.path.join(project_root, "benchbase-postgres", "results")
     experiments = {}
     
     if not os.path.exists(results_root):
         return experiments
-
+ 
     for root, dirs, files in os.walk(results_root):
         for file in files:
             if file.endswith(".results.csv"):
@@ -303,15 +366,15 @@ def compile_experiments_dict():
                     else:
                         port_str = "port_5432"
                         timestamp = parts[0]
-
+ 
                 db_name = "Base (5432)" if "5432" in port_str else ("New (5433)" if "5433" in port_str else port_str)
-
+ 
                 prefix = csv_path[:-12]
                 summary_path = prefix + ".summary.json"
                 metrics_path = prefix + ".metrics.json"
                 config_path = prefix + ".config.xml"
                 params_path = prefix + ".params.json"
-
+ 
                 overall_time_series = parse_csv(csv_path)
                 
                 tx_time_series = {}
@@ -321,7 +384,7 @@ def compile_experiments_dict():
                         tx_name = f[len(prefix_basename) + 9 : -4]
                         tx_csv_path = os.path.join(root, f)
                         tx_time_series[tx_name] = parse_csv(tx_csv_path)
-
+ 
                 db_metrics, table_metrics, bgwriter, pg_stat_io = parse_metrics(metrics_path)
                 
                 summary = {}
@@ -331,7 +394,7 @@ def compile_experiments_dict():
                             summary = json.load(f)
                         except:
                             pass
-
+ 
                 if workload not in experiments:
                     experiments[workload] = {}
                 if db_name not in experiments[workload]:
@@ -339,7 +402,7 @@ def compile_experiments_dict():
                     
                 config_xml_data = parse_config_xml(config_path)
                 db_params_data = parse_params_json(params_path)
-
+ 
                 experiments[workload][db_name][timestamp] = {
                     "summary": summary,
                     "time_series": {
@@ -354,10 +417,16 @@ def compile_experiments_dict():
                     "db_params": db_params_data
                 }
     return experiments
-
+ 
 @app.route('/')
 def index():
     response = make_response(send_from_directory(script_dir, 'dashboard.html'))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+@app.route('/control')
+def control():
+    response = make_response(send_from_directory(script_dir, 'control.html'))
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     return response
 
@@ -367,6 +436,113 @@ def get_experiments():
     response = jsonify(data)
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     return response
+
+@app.route('/api/db-status')
+def get_db_status():
+    return jsonify({
+        "base": is_db_running(5432),
+        "new": is_db_running(5433)
+    })
+
+@app.route('/api/tasks')
+def list_tasks():
+    res = []
+    for tid, task in task_manager.tasks.items():
+        res.append({
+            "task_id": tid,
+            "name": task["name"],
+            "status": task["status"]
+        })
+    return jsonify(res)
+
+@app.route('/api/tasks/<task_id>/kill', methods=['POST'])
+def kill_task(task_id):
+    task = task_manager.tasks.get(task_id)
+    if not task:
+        return jsonify({"error": "Task not found"}), 404
+    if task["status"] == "running":
+        try:
+            task["process"].terminate()
+            task["status"] = "killed"
+            return jsonify({"status": "killed"})
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+    return jsonify({"status": task["status"]})
+
+@app.route('/api/run', methods=['POST'])
+def run_command_api():
+    req_data = request.json or {}
+    action = req_data.get("action")
+    
+    cmd = []
+    if action == "compile_base":
+        cmd = ["./2_compile_base.sh"]
+        if req_data.get("clean"):
+            cmd.append("--clean")
+    elif action == "compile_new":
+        cmd = ["./2_compile_new.sh"]
+        if req_data.get("clean"):
+            cmd.append("--clean")
+    elif action == "start_base":
+        cmd = ["./start.sh", "5432"]
+    elif action == "stop_base":
+        cmd = ["./stop.sh", "5432"]
+    elif action == "start_new":
+        cmd = ["./start.sh", "5433"]
+    elif action == "stop_new":
+        cmd = ["./stop.sh", "5433"]
+    elif action == "load_bench":
+        workload = req_data.get("workload")
+        port = req_data.get("port")
+        if workload not in ["tpcc", "tpch", "ycsb", "all"] or port not in ["5432", "5433"]:
+            return jsonify({"error": "Invalid arguments"}), 400
+        cmd = ["./3_benchbase_loader.sh", workload, port]
+    elif action == "run_bench":
+        workload = req_data.get("workload")
+        port = req_data.get("port")
+        if workload not in ["tpcc", "tpch", "ycsb"] or port not in ["5432", "5433"]:
+            return jsonify({"error": "Invalid arguments"}), 400
+        cmd = ["./4_benchbase_test.sh", workload, port]
+    else:
+        return jsonify({"error": "Unknown action"}), 400
+        
+    task_id = task_manager.run_task(cmd, project_root)
+    return jsonify({"task_id": task_id, "name": " ".join(cmd)})
+
+@app.route('/api/stream/<task_id>')
+def stream_task(task_id):
+    task = task_manager.tasks.get(task_id)
+    if not task:
+        return "Task not found", 404
+        
+    def event_generator():
+        # Yield existing output lines
+        for line in task["output"]:
+            yield f"data: {json.dumps(line)}\n\n"
+            
+        if task["status"] == "running":
+            q = task["queue"]
+            while True:
+                try:
+                    line = q.get(timeout=15)
+                    if line is None:
+                        break
+                    yield f"data: {json.dumps(line)}\n\n"
+                except queue.Empty:
+                    yield "event: ping\ndata: keep-alive\n\n"
+        
+        # Yield final task state
+        yield f"event: status\ndata: {task['status']}\n\n"
+        
+    return Response(
+        event_generator(),
+        mimetype='text/event-stream',
+        headers={
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive',
+            'X-Accel-Buffering': 'no'  # Prevents Nginx/proxy buffering
+        }
+    )
 
 if __name__ == '__main__':
     print("=== Starting Flask Dashboard Server ===")
