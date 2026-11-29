@@ -7,11 +7,56 @@ import threading
 import uuid
 import queue
 import socket
-from flask import Flask, jsonify, send_from_directory, make_response, request, Response
+import datetime
+import hmac
+from flask import Flask, jsonify, send_from_directory, make_response, request, Response, session, redirect, url_for
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(script_dir)
+
+def load_env_file(filepath):
+    if not os.path.isfile(filepath):
+        return
+    with open(filepath, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            if '=' in line:
+                k, v = line.split('=', 1)
+                k = k.strip()
+                v = v.strip()
+                if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+                    v = v[1:-1]
+                os.environ[k] = v
+
+load_env_file(os.path.join(script_dir, '.env'))
+load_env_file(os.path.join(project_root, '.env'))
+
+AUTH_EMAIL = os.environ.get("AUTH_EMAIL", "gustavomoraes94@gmail.com")
+AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "@Database123")
+SECRET_KEY = os.environ.get("SECRET_KEY", "pg-dashboard-fallback-secret-key-2026")
+
 app = Flask(__name__, static_folder=script_dir)
+app.secret_key = SECRET_KEY
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+    PERMANENT_SESSION_LIFETIME=datetime.timedelta(days=7)
+)
+
+@app.before_request
+def check_authentication():
+    # Allow login, static files, favicon
+    if request.path in ('/login', '/favicon.ico') or request.path.startswith('/static/'):
+        return None
+
+    if not session.get('authenticated'):
+        if request.path.startswith('/api/'):
+            return jsonify({"error": "Unauthorized", "login_required": True}), 401
+        
+        target = request.full_path if request.query_string else request.path
+        return redirect(url_for('login', next=target))
 
 class TaskManager:
     def __init__(self):
@@ -417,7 +462,54 @@ def compile_experiments_dict():
                     "db_params": db_params_data
                 }
     return experiments
- 
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'GET':
+        if session.get('authenticated'):
+            next_url = request.args.get('next') or '/'
+            return redirect(next_url)
+        response = make_response(send_from_directory(script_dir, 'login.html'))
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        return response
+
+    email = ""
+    password = ""
+    next_url = "/"
+
+    if request.is_json and request.json:
+        email = request.json.get("email", "")
+        password = request.json.get("password", "")
+        next_url = request.json.get("next") or "/"
+    else:
+        email = request.form.get("email", "")
+        password = request.form.get("password", "")
+        next_url = request.form.get("next") or "/"
+
+    email = (email or "").strip()
+    password = password or ""
+
+    valid_email = hmac.compare_digest(email.lower(), AUTH_EMAIL.strip().lower())
+    valid_password = hmac.compare_digest(password, AUTH_PASSWORD)
+
+    if valid_email and valid_password:
+        session['authenticated'] = True
+        session['user'] = AUTH_EMAIL
+        session.permanent = True
+        if request.is_json:
+            return jsonify({"success": True, "redirect": next_url})
+        return redirect(next_url)
+
+    if request.is_json:
+        return jsonify({"error": "Credenciais inválidas"}), 401
+
+    return redirect(url_for('login', error='invalid', next=next_url))
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
 @app.route('/')
 def index():
     response = make_response(send_from_directory(script_dir, 'dashboard.html'))

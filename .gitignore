@@ -4,3 +4,9 @@ PG19_BASE/
 PG19_NEW/
 benchbase-postgres/
 visualization/venv/
+__pycache__/
+*.pyc
+.env
+*.env
+visualization/.env
+visualization/server.log

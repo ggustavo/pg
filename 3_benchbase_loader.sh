@@ -37,6 +37,14 @@ if [ ! -d "$BENCHBASE_DIR" ]; then
     exit 1
 fi
 
+# Prevent loading from competing with active builds or benchmarks for CPU/I/O
+LOCK_FILE="/tmp/pg_benchbase_openbot.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "Error: Another build or benchmark is already running (lock held on $LOCK_FILE). Aborting to avoid CPU/I/O contention."
+    exit 1
+fi
+
 echo "=== Creating Databases on Port $PORT ==="
 for db in "${WORKLOADS[@]}"; do
     echo "Checking database '$db'..."
@@ -79,6 +87,20 @@ for workload in "${WORKLOADS[@]}"; do
     
     # Run Benchbase loader
     LANG=en_US.UTF-8 java -Duser.language=en -Duser.country=US -jar benchbase.jar -b "$workload" -c "config/postgres/run_${workload}_config.xml" --create=true --load=true
+
+    # Post-load maintenance: refresh stats and flush dirty pages
+    echo "Running VACUUM ANALYZE + CHECKPOINT on '$workload'..."
+    PGPASSWORD=postgres "$PSQL" -h localhost -p "$PORT" -U postgres -d "$workload" -v ON_ERROR_STOP=1 -c "VACUUM ANALYZE;" -c "CHECKPOINT;"
+
+    # Write workloads: keep a clean template copy to restore before each test
+    if [ "$workload" = "tpcc" ] || [ "$workload" = "ycsb" ]; then
+        echo "Creating clean template database '${workload}_clean' from '$workload'..."
+        PGPASSWORD=postgres "$PSQL" -h localhost -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS ${workload}_clean;" \
+            -c "CREATE DATABASE ${workload}_clean WITH TEMPLATE ${workload} STRATEGY FILE_COPY;" \
+            -c "CHECKPOINT;"
+    fi
+    echo "Database size for '$workload': $(PGPASSWORD=postgres "$PSQL" -h localhost -p "$PORT" -U postgres -d postgres -Atc "SELECT pg_size_pretty(pg_database_size('$workload'));")"
 done
 
 echo ""

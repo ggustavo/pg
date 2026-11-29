@@ -40,6 +40,14 @@ if [ ! -d "$POSTGRES_DIR" ]; then
     exit 1
 fi
 
+# Prevent compilation from competing with active benchmarks for CPU/I/O
+LOCK_FILE="/tmp/pg_benchbase_openbot.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "Error: Another build or benchmark is already running (lock held on $LOCK_FILE). Aborting to avoid CPU/I/O contention."
+    exit 1
+fi
+
 cd "$POSTGRES_DIR"
 
 # Determine number of CPU cores for parallel build

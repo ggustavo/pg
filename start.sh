@@ -52,8 +52,37 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
         echo "Warning: Port $PORT seems to be in use. Postgres start might fail or conflict."
     fi
 
+    # Build runtime options from benchmark_pg.conf (both ports) and
+    # benchmark_pg_new.conf (5433 only). Extra options can be passed via
+    # the EXTRA_PG_OPTS environment variable (e.g. "-c debug_io_direct=data").
+    PG_OPTS="-p $PORT"
+    load_conf() {
+        local conf_file=$1
+        [ -f "$conf_file" ] || return 0
+        echo "Applying runtime parameters from $(basename "$conf_file"):"
+        while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%%#*}"
+            line="$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [ -z "$line" ] && continue
+            local key="${line%%=*}"
+            local val="${line#*=}"
+            key="$(echo "$key" | sed -e 's/[[:space:]]*$//')"
+            val="$(echo "$val" | sed -e 's/^[[:space:]]*//')"
+            echo "  - $key=$val"
+            PG_OPTS="$PG_OPTS -c $key=$val"
+        done < "$conf_file"
+    }
+    load_conf "$SCRIPT_DIR/benchmark_pg.conf"
+    if [ "$PORT" = "5433" ]; then
+        load_conf "$SCRIPT_DIR/benchmark_pg_new.conf"
+    fi
+    if [ -n "$EXTRA_PG_OPTS" ]; then
+        echo "Applying EXTRA_PG_OPTS: $EXTRA_PG_OPTS"
+        PG_OPTS="$PG_OPTS $EXTRA_PG_OPTS"
+    fi
+
     echo "Starting Postgres server..."
-    "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "-p $PORT" -l "$POSTGRES_DATA_DIR/server.log" start
+    "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "$PG_OPTS" -l "$POSTGRES_DATA_DIR/server.log" -w start
     # Wait for the server to accept connections
     sleep 3
     echo "Postgres started successfully!"
