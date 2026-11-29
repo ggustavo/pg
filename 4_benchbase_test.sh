@@ -48,9 +48,9 @@ echo ""
 # Reset PostgreSQL stats so we don't accumulate metrics from data loading or previous runs
 echo "=== Resetting PostgreSQL statistics for workload database '$WORKLOAD' on port $PORT ==="
 if [ "$PORT" = "5432" ]; then
-    INST_DIR="PG18_BASE"
+    INST_DIR="PG19_BASE"
 elif [ "$PORT" = "5433" ]; then
-    INST_DIR="PG18_NEW"
+    INST_DIR="PG19_NEW"
 else
     INST_DIR=""
 fi

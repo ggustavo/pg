@@ -12,9 +12,9 @@ if [ -z "$PORT" ]; then
 fi
 
 if [ "$PORT" = "5432" ]; then
-    DB_NAME="PG18_BASE"
+    DB_NAME="PG19_BASE"
 elif [ "$PORT" = "5433" ]; then
-    DB_NAME="PG18_NEW"
+    DB_NAME="PG19_NEW"
 else
     echo "Error: Unsupported port '$PORT'. Only 5432 and 5433 are supported."
     exit 1

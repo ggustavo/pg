@@ -4,7 +4,7 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PSQL="$SCRIPT_DIR/PG18_BASE/tmp_install/bin/psql"
+PSQL="$SCRIPT_DIR/PG19_BASE/tmp_install/bin/psql"
 BENCHBASE_DIR="$SCRIPT_DIR/benchbase-postgres"
 
 WORKLOAD=$1

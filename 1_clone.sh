@@ -6,28 +6,28 @@ set -e
 # Get the directory where this script is located
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-PG18_BASE_DIR="$SCRIPT_DIR/PG18_BASE"
-PG18_NEW_DIR="$SCRIPT_DIR/PG18_NEW"
+PG19_BASE_DIR="$SCRIPT_DIR/PG19_BASE"
+PG19_NEW_DIR="$SCRIPT_DIR/PG19_NEW"
 BENCHBASE_DIR="$SCRIPT_DIR/benchbase"
 
-# 1. Setup PG18_BASE Postgres Repository
-echo "=== Setting up Postgres (PG18_BASE) ==="
-if [ ! -d "$PG18_BASE_DIR" ]; then
-    echo "Cloning Postgres branch PG18_BASE..."
-    git clone -b PG18_BASE "https://github.com/ggustavo/postgres.git" "$PG18_BASE_DIR"
+# 1. Setup PG19_BASE Postgres Repository
+echo "=== Setting up Postgres (PG19_BASE) ==="
+if [ ! -d "$PG19_BASE_DIR" ]; then
+    echo "Cloning Postgres branch PG19_BASE..."
+    git clone -b PG19_BASE "https://github.com/ggustavo/postgres.git" "$PG19_BASE_DIR"
 else
-    echo "PG18_BASE directory already exists. Skipping download."
+    echo "PG19_BASE directory already exists. Skipping download."
 fi
 
 echo ""
 
-# 2. Setup PG18_NEW Postgres Repository
-echo "=== Setting up Postgres (PG18_NEW) ==="
-if [ ! -d "$PG18_NEW_DIR" ]; then
-    echo "Cloning Postgres branch PG18_NEW..."
-    git clone -b PG18_NEW "https://github.com/ggustavo/postgres.git" "$PG18_NEW_DIR"
+# 2. Setup PG19_NEW Postgres Repository
+echo "=== Setting up Postgres (PG19_NEW) ==="
+if [ ! -d "$PG19_NEW_DIR" ]; then
+    echo "Cloning Postgres branch PG19_NEW..."
+    git clone -b PG19_NEW "https://github.com/ggustavo/postgres.git" "$PG19_NEW_DIR"
 else
-    echo "PG18_NEW directory already exists. Skipping download."
+    echo "PG19_NEW directory already exists. Skipping download."
 fi
 
 echo ""

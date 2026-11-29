@@ -1,6 +1,6 @@
 postgres/
 benchbase/
-PG18_BASE/
-PG18_NEW/
+PG19_BASE/
+PG19_NEW/
 benchbase-postgres/
 visualization/venv/

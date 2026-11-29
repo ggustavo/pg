@@ -5,7 +5,7 @@ This file registers ideas and methods to improve the precision of performance be
 ## 🧠 OS Page Cache & Memory Limitation
 
 ### The Problem
-During local runs, the operating system caches PostgreSQL data files in its free RAM (Page Cache). If the dataset fits entirely within the free RAM, reads are served from memory instead of the SSD/HD. For testing optimizations in the PostgreSQL buffer manager (`PG18_NEW`), this OS cache makes it difficult to measure the true physical I/O impact of replacement algorithms.
+During local runs, the operating system caches PostgreSQL data files in its free RAM (Page Cache). If the dataset fits entirely within the free RAM, reads are served from memory instead of the SSD/HD. For testing optimizations in the PostgreSQL buffer manager (`PG19_NEW`), this OS cache makes it difficult to measure the true physical I/O impact of replacement algorithms.
 
 ### Future Solutions to Implement
 

@@ -12,9 +12,9 @@ if [ -z "$PORT" ]; then
 fi
 
 if [ "$PORT" = "5432" ]; then
-    DB_NAME="PG18_BASE"
+    DB_NAME="PG19_BASE"
 elif [ "$PORT" = "5433" ]; then
-    DB_NAME="PG18_NEW"
+    DB_NAME="PG19_NEW"
 else
     echo "Error: Unsupported port '$PORT'. Only 5432 and 5433 are supported."
     exit 1
@@ -29,10 +29,10 @@ echo "=== Starting Postgres ($DB_NAME) on port $PORT ==="
 # 1. Verify Postgres installation
 if [ ! -d "$POSTGRES_BIN_DIR" ]; then
     echo "Error: Postgres binaries not found at $POSTGRES_BIN_DIR."
-    if [ "$DB_NAME" = "PG18_BASE" ]; then
-        echo "Please run 2_compile_base.sh first."
+    if [ "$DB_NAME" = "PG19_BASE" ]; then
+        echo "Please run ./2_compile.sh base first."
     else
-        echo "Please run 2_compile_new.sh first."
+        echo "Please run ./2_compile.sh new first."
     fi
     exit 1
 fi

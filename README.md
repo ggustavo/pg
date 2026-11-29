@@ -1,6 +1,6 @@
-# Performance Comparison Dashboard - PostgreSQL 18 (Base vs New)
+# Performance Comparison Dashboard - PostgreSQL 19 (Base vs New)
 
-This repository contains a complete infrastructure to compile, configure, run, and compare the performance of PostgreSQL between **PG18_BASE** (port 5432, clean baseline) and **PG18_NEW** (port 5433, custom modified versions) under classic OLTP and OLAP workloads (`tpcc`, `tpch`, `ycsb`) using **CMU Benchbase**.
+This repository contains a complete infrastructure to compile, configure, run, and compare the performance of PostgreSQL between **PG19_BASE** (port 5432, clean baseline) and **PG19_NEW** (port 5433, custom modified versions) under classic OLTP and OLAP workloads (`tpcc`, `tpch`, `ycsb`) using **CMU Benchbase**.
 
 The results are visualized in an interactive, side-by-side dashboard that analyzes transaction throughput and database internals (buffer cache hit ratios, `pg_stat_io` breakdowns, bgwriter activity, and query execution parameters).
 
@@ -8,20 +8,12 @@ The results are visualized in an interactive, side-by-side dashboard that analyz
 
 ## 📂 Project Architecture & Git Branches
 
-The main repository contains the helper scripts and the visualization dashboard. The core PostgreSQL code resides inside the `PG18_BASE` and `PG18_NEW` folders.
+The main repository contains the helper scripts and the visualization dashboard. The core PostgreSQL 19 code (`REL_19_STABLE`) resides inside the `PG19_BASE` and `PG19_NEW` folders, mapped to their respective branches in `ggustavo/postgres`:
 
-Inside the `PG18_NEW` repository, we maintain three main git branches containing different stages of development:
-
-1. **`PG18_NEW` (Clean Baseline)**:
-   * Standard PostgreSQL 18 code with zero custom eviction or performance modifications. Used as a baseline for comparing optimized builds.
-2. **`OPT_1` (Ghost List / Shadow Cache & Ring Buffer Optimizations)**:
-   * **Ghost List (Shadow Cache)**: Tracks the `BufferTag` of the last 131,072 evicted pages in a lock-free direct-mapped array (`CXBGhostArray`). On a cache miss, if the requested page is found in the ghost list, it receives a priority boost (`usage_count = 3`), protecting frequent pages from being evicted by one-off sequential scans.
-   * **Enlarged Ring Buffer**: Expands the `BAS_BULKREAD` strategy buffer from 256 KB to 32 MB to prevent medium-sized sequential table scans from flushing out hot indexes.
-   * **Prefix Caching**: Bypasses strategy ring buffers for the first 16 MB (2048 blocks) of sequential scans to keep header pages in memory.
-   * **CPU Optimizations**: Disables stats calculations on read hits when custom eviction is off to eliminate CAS (Compare-And-Swap) CPU contention.
-3. **`TRACE_GENERATOR` (Atomic Workload Tracer)**:
-   * Injects instrumentation hooks directly into `PinBufferForBlock`, `FlushBuffer`, and `FlushLocalBuffer`.
-   * Log all page references and writes directly to a centralized `data/workload_trace.csv` using POSIX atomic `O_APPEND` writes. This ensures lock-free, chronological logging under high concurrency.
+1. **`PG19_BASE` (Clean Baseline)**:
+   * Untouched PostgreSQL 19 (`REL_19_STABLE`) baseline running on port `5432`.
+2. **`PG19_NEW` (Development Branch)**:
+   * PostgreSQL 19 (`REL_19_STABLE`) branch running on port `5433` for memory management improvements and experiments.
 
 ---
 
@@ -59,11 +51,11 @@ Run the clone script to pull the PostgreSQL source code and CMU Benchbase:
 ### Step 2: Compile PostgreSQL Instances
 Compile both PostgreSQL versions and install them to local isolated directories (`tmp_install` inside each repository):
 ```bash
-# Compile the BASE branch (Installs to PG18_BASE/tmp_install)
-./2_compile_base.sh
+# Compile the BASE branch (Installs to PG19_BASE/tmp_install)
+./2_compile.sh base
 
-# Compile the NEW branch (Installs to PG18_NEW/tmp_install)
-./2_compile_new.sh
+# Compile the NEW branch (Installs to PG19_NEW/tmp_install)
+./2_compile.sh new
 ```
 *Tip:* To clean old compilation artifacts before rebuilding, pass the `-c` or `--clean` flag.
 
@@ -167,51 +159,6 @@ Open **`http://localhost:5050/`** in your browser. (The server is configured to 
 * **Table-level Cache Hit Ratio**: Detailed breakdown of heap and index hit ratios.
 * **PostgreSQL Configuration**: Displays 18 GUC memory, WAL, background writer, and autovacuum configuration parameters gathered during the test run.
 * **Interactive Help Modals**: Click on any parameter name in the dashboard to open a modal window explaining the variable's meaning.
-
----
-
-## 📝 Running Workload Tracing (`TRACE_GENERATOR`)
-
-To generate a CSV workload trace for cache simulators:
-
-1. Switch to the tracing branch inside the `PG18_NEW` repository:
-   ```bash
-   cd PG18_NEW
-   git checkout TRACE_GENERATOR
-   ```
-2. Compile the tracer:
-   ```bash
-   cd ..
-   ./2_compile_new.sh
-   ```
-3. Restart the database instance:
-   ```bash
-   ./stop.sh 5433 && ./start.sh 5433
-   ```
-4. Run your benchmark (e.g. `./4_benchbase_test.sh tpcc 5433`). 
-5. The trace file will be written to `PG18_NEW/tmp_install/data/workload_trace.csv`.
-
-### CSV Trace Column Definition:
-The generated CSV trace maps the following 10 columns:
-1. **Timestamp**: High-resolution microsecond timestamp since epoch.
-2. **PID**: OS backend process ID.
-3. **dbOid**: OID of the database.
-4. **spcOid**: OID of the tablespace.
-5. **relNumber**: File node ID of the relation (table or index).
-6. **forkNum**: Fork number (0 for MAIN, 1 for FSM, 2 for VM, etc.).
-7. **blockNum**: 0-indexed page/block number.
-8. **op_type**: Operation type (`HIT` for buffer hits, `READ` for disk reads, `WRITE` for dirty page flushes).
-9. **storage_str**: Storage pool type (`SHARED` for shared buffer pool, `TEMP` for local session buffers).
-10. **strategy_str**: Buffer access strategy (`NORMAL`, `BULKREAD`, `BULKWRITE`, `VACUUM`).
-
-To return to the baseline clean version, switch the branch back and recompile:
-```bash
-cd PG18_NEW
-git checkout PG18_NEW
-cd ..
-./2_compile_new.sh
-./stop.sh 5433 && ./start.sh 5433
-```
 
 ---
 

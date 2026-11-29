@@ -14,9 +14,9 @@ if [ -z "$TARGET" ]; then
 fi
 
 if [ "$TARGET" = "base" ]; then
-    DB_NAME="PG18_BASE"
+    DB_NAME="PG19_BASE"
 elif [ "$TARGET" = "new" ]; then
-    DB_NAME="PG18_NEW"
+    DB_NAME="PG19_NEW"
 else
     echo "Error: Invalid target '$TARGET'. Use 'base' or 'new'."
     exit 1
