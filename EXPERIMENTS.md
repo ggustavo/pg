@@ -24,12 +24,11 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 ---
 
 ## Roadmap de Experimentos
-1. **`EXP-00-AA`** *(concluído)*: Calibração do ambiente na Etapa 1 — ativação de estatísticas de I/O (`pg_stat_io`, `pg_stat_checkpointer`, `pg_stat_wal`, `track_io_timing`, `track_wal_io_timing`), validação de `debug_io_direct=data`, suporte a backup/restore via template limpo para workloads de escrita (`tpcc`, `ycsb`), trava anti-concorrência (`flock`), calibração de `tpch` (SF=1) e teste A/A sequencial (`5432` vs `5433`).
-2. **`OPT_1a` — Ghost List (`CXBGhostArray`)** *(concluído — descartado)*: Cache de metadados lock-free / 2-way set-associative com boost de `usage_count` em re-acessos recentes no `PG19_NEW`.
-3. **`OPT_1b` — Ring Buffer (`BAS_BULKREAD`)** *(próximo candidato)*: Ampliação e ajuste adaptativo do ring buffer de scans respeitando AIO e `uint64 buf_state` do PG 19.
-4. **`OPT_1c` — Prefix Caching**: Bypass do ring buffer nos blocos iniciais de *sequential scans* para preservar cabeçalhos e páginas iniciais quentes.
-5. **`OPT_1d` — Otimização de CPU + Combinação**: Redução de contenção/overhead de estatísticas e CAS em read hits + combinação dos componentes vencedores e ajuste fino de parâmetros.
-6. **Onda 2 (se houver margem)**: S3-FIFO, CAR / CLOCK-Pro, Clean-First Eviction.
+1. **`EXP-00-AA`** *(concluído — campeão vigente)*: Calibração do ambiente na Etapa 1 — ativação de estatísticas de I/O (`pg_stat_io`, `pg_stat_checkpointer`, `pg_stat_wal`, `track_io_timing`, `track_wal_io_timing`), validação de `debug_io_direct=data`, suporte a backup/restore via template limpo para workloads de escrita (`tpcc`, `ycsb`), trava anti-concorrência (`flock`), calibração de `tpch` (SF=1) e teste A/A sequencial (`5432` vs `5433`).
+2. **`EXP-01-OPT1A` (`OPT_1a`) — Ghost List (`CXBGhostArray`)** *(concluído — descartado)*: Cache de metadados lock-free / 2-way set-associative com boost de `usage_count` em re-acessos recentes no `PG19_NEW`.
+3. **`EXP-02-PROB-CLOCK` — Admissão Probatória + Prioridade de Índices + `usage_count` Estendido** *(concluído — descartado)*: Proteção de índices (`index_init=2..3`), teto estendido (`max=12..15`) e admissão probatória de heap (`heap_init=0..1`) em `IOCONTEXT_NORMAL`.
+4. **Ciclo #3 — Pivô Diagnóstico** *(próximo candidato)*: Atacar latência e amplificação de I/O em *index scans* (`read_stream` / prefetch AIO em `heapam_indexscan.c`) e/ou avaliar políticas de substituição em cargas OLTP com maior skew temporal (`ycsb` / `tpcc`), já que `EXP-01` e `EXP-02` comprovaram teto de capacidade `<= 0,5%` de ganho de reads no TPC-H SF=1 com `shared_buffers=128MB`.
+5. **Backlog / Onda 2**: `OPT_1b`/`OPT_1c` (`BAS_BULKREAD` / Prefix Caching — teto `< 1,4%` em TPC-H SF=1), `OPT_1d` (otimização de contenção/CAS em read hits), S3-FIFO, CAR / CLOCK-Pro, Clean-First Eviction.
 
 ---
 
@@ -39,6 +38,7 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `EXP-00-AA` | `stage_1_calibration` | `tpch` | Teste A/A (`PG19_BASE` vs `PG19_NEW` idênticos) com métricas completas de I/O e `debug_io_direct=data` | `benchmark_pg.conf` (`shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`, `log_checkpoints=on`) | 0.16736 | 0.16199 | -3.21% | 60.79% / 60.59% | 4.155.232 / 4.148.175 (-0.17%) | 308.343 / 318.804 (+3.39%) | Concluído | Calibrado | 5 rodadas limpas SF=1 (2×5432, 3×5433); trava `flock` adicionada |
 | `EXP-01-OPT1A` | `opt_1a_completed` | `tpch` | Ghost List 2-way lock-free em shmem (`CXBGhostArray`, `256 KiB`) com boost `usage_count=3` em misses `context=normal` (`strategy==NULL`) | `buffer_ghost_list_size_factor=2`, `buffer_ghost_list_boost=3` (`exp/opt1a-ghost-list`, `ff4ef465a6`) | 0.17530 | 0.17279 | -1.43% | 60.79% / 60.71% | 4.145.769 / 4.129.702 (-0.39%) | 293.032 / 296.708 (+1.25%) | Concluído | Descartado | 5 rodadas intercaladas (3×5433, 2×5432); sinal real vs A/A de 5433 (`-0.48%` reads normais, `+0.12 pp` hit ratio) abaixo do limiar de aceite (`>=1.5%` / `+0.50 pp`) e de ajuste fino (`>=0.5%` / `+0.25 pp`) |
+| `EXP-02-PROB-CLOCK` | `cycle_2_completed` | `tpch` | Admissão probatória de heap, prioridade inicial para índices (`RELKIND_INDEX`) e teto estendido de `usage_count` nos 4 bits nativos de `BufferDesc.state` (`strategy==NULL`) | B1: `0/2/12`; B2: `1/3/15` (`exp/prob-clock-admission`, `1c396008c9`) | 0.16990 | 0.16800 | -1.15% | 60.79% / 60.69% | 4.139.561 / 4.133.423 (-0.15%) | 304.073 / 305.728 (+0.54%) | Concluído | Descartado | B1 (`0/2/12`, 5 rodadas): idx `-29.29%` (`-84.2k`), mas heap `+70.1k` -> reads `-0.36%` DiD / HR `+0.1068 pp` DiD. B2 (`1/3/15`, 3 rodadas): idx `-12.89%`, heap `+42.1k` -> reads `+0.24%` DiD / HR `-0.0345 pp` DiD. Branch arquivada sem merge. |
 
 ---
 
@@ -84,3 +84,55 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 - **Decisão: Descartado** segundo os critérios pré-registrados em `EXP-01-OPT1A.md` (exigia `Reads <= -1.5%` e `Hit Ratio >= +0.50 pp` para aceite, ou `Reads <= -0.5%` / `Hit Ratio >= +0.25 pp` para ajuste fino).
   - A branch `exp/opt1a-ghost-list` (`ff4ef465a6`) permanece arquivada em `ggustavo/postgres` (sem merge em `PG19_NEW`), as GUCs foram desativadas em `benchmark_pg_new.conf` e a baseline `EXP-00-AA` permanece campeã.
 - **Diagnóstico científico para o próximo ciclo**: no TPC-H SF=1 (`~1.6 GiB`) com `shared_buffers=128MB`, o pool sofre `~283` giros completos por rodada; a maior parte das distâncias de reuso ultrapassa a janela fantasma de `2 × NBuffers` (`256 MB`), e scans de tabelas médias (`< NBuffers/4`) continuam escapando do `BAS_BULKREAD` e dominando `context=normal` (`98.1%` dos reads). Próximos candidatos: admissão consciente de scan (`OPT_1b` / `OPT_1c`), S3-FIFO ou validação complementar em cargas OLTP com maior localidade (`ycsb` / `tpcc`).
+
+---
+
+## Diagnóstico EXP-02-PROB-CLOCK (Admissão Probatória + Prioridade de Índices + `usage_count` Estendido — TPC-H SF=1, Direct I/O)
+
+- **Branch & Commit**: `exp/prob-clock-admission` (`1c396008c9`, a partir de `f8d8ce3e23` — 4 arquivos, `+74/-13` linhas, zero código da Ghost List e zero memória compartilhada adicional).
+- **Mecanismo**: dentro dos 4 bits já existentes de `usage_count` em `uint64 BufferDesc.state` (`BUF_USAGECOUNT_BITS=4`, faixa `0..15`), aplicou em `strategy==NULL` (`IOCONTEXT_NORMAL`): (1) `buffer_clock_heap_init_usage` diferenciando páginas heap na admissão (`BufferAlloc`), (2) `buffer_clock_index_init_usage` protegendo páginas `RELKIND_INDEX` (`PinBufferForBlock`), e (3) `buffer_clock_max_usage_count` elevando o teto de `PinBuffer()`, além da expansão segura dos arrays em `contrib/pg_buffercache/pg_buffercache_pages.c`.
+
+### Bateria 1 (`0/2/12`: `heap_init=0`, `index_init=2`, `max_usage=12`, 5 rodadas intercaladas)
+| Rodada | Porta | Pasta de Resultado | Duração (s) | Throughput (req/s) | Lat. Média (ms) | Lat. p50 (ms) | Lat. p95 (ms) | Hit Ratio | `pg_stat_io` Reads | Volume Lido (GiB) | Read Time (ms) | Hits | Evictions | Reuses |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| R1 (`5433 NEW`) | `5433` | `port_5433/2026-11-30_15-06-34` | 129.00 | 0.1705 | 2920.06 | 1047.33 | 11458.98 | 60.69% | 4.137.055 | 41.79 | 301.481,68 | 8.462.719 | 4.650.820 | 809.971 |
+| R2 (`5432 BASE`) | `5432` | `port_5432/2026-11-30_15-08-48` | 131.00 | 0.1679 | 2972.39 | 1139.29 | 11725.93 | 60.79% | 4.141.008 | 41.77 | 308.181,39 | 8.495.065 | 4.570.243 | 888.700 |
+| R3 (`5433 NEW`) | `5433` | `port_5433/2026-11-30_15-11-03` | 132.00 | 0.1667 | 2983.22 | 1043.54 | 11589.36 | 60.70% | 4.134.849 | 41.78 | 308.342,12 | 8.462.718 | 4.650.699 | 809.960 |
+| R4 (`5432 BASE`) | `5432` | `port_5432/2026-11-30_15-13-20` | 128.00 | 0.1719 | 2873.06 | 1102.31 | 11449.12 | 60.79% | 4.138.113 | 41.77 | 299.963,98 | 8.495.513 | 4.570.261 | 888.736 |
+| R5 (`5433 NEW`) | `5433` | `port_5433/2026-11-30_15-15-32` | 132.00 | 0.1667 | 2972.37 | 1018.86 | 11122.85 | 60.69% | 4.128.366 | 41.79 | 307.360,33 | 8.462.728 | 4.650.764 | 809.961 |
+
+- **Consolidado Bateria 1 (`5433` 3× vs `5432` 2×)**:
+  - Throughput: `0.1680` vs `0.1699 req/s` (`-1.15%`); Duração: `131.00` vs `129.50 s` (`+1.16%`).
+  - Latências: Avg `2958.55` vs `2922.73 ms` (`+1.23%`), **p50 `1036.57` vs `1120.80 ms` (`-7.52%`)**, p95 `11390.73` vs `11587.53 ms` (`-1.70%`).
+  - Hit Ratio: `60.6944%` vs `60.7925%` (`-0.0982 pp`); Reads totais: `4.133.423,3` vs `4.139.560,5` (`-0.15%`; `normal`: `4.061.176,0` vs `4.061.113,5`, `+0.00%`; `bulkread`: `72.247,3` vs `78.447,0`, `-7.90%`); Read Time: `305.728,04` vs `304.072,68 ms` (`+0.54%`); Index Reads: `203.224,7` vs `287.406,5` (**`-29.29%`**, `Idx Hit% 94.56%` vs `92.37%`).
+- **Efeito real DiD (`5433 B1` vs `5433 EXP-00-AA`)**: Hit Ratio `+0.1068 pp`, Total Reads `-14.751` (`-0.36%`), Normal Reads `-14.557` (`-0.36%`), Volume `-0.11 GiB` (`-0.26%`), Read Time `-13.076 ms` (`-4.10%`), Throughput `+3.69%`. Como `idx_blks_read` caiu fortemente (`-29.29%`) mas `heap_blks_read` subiu (`+70.067`), acionou-se o ajuste fino via GUC (`1/3/15`) previsto na Seção 7.2 do plano.
+
+### Bateria 2 — Ajuste Fino via GUC (`1/3/15`: `heap_init=1`, `index_init=3`, `max_usage=15`, 3 rodadas intercaladas)
+| Rodada | Porta | Pasta de Resultado | Duração (s) | Throughput (req/s) | Lat. Média (ms) | Lat. p50 (ms) | Lat. p95 (ms) | Hit Ratio | `pg_stat_io` Reads | Volume Lido (GiB) | Read Time (ms) | Hits | Evictions | Reuses |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| T1 (`5433 NEW`) | `5433` | `port_5433/2026-11-30_15-24-28` | 128.00 | 0.17187 | 2888.23 | 1102.05 | 11145.61 | 60.5532% | 4.164.515 | 41.93 | 298.147,39 | 8.443.052 | 4.670.032 | 810.107 |
+| T2 (`5432 BASE`) | `5432` | `port_5432/2026-11-30_15-26-41` | 129.00 | 0.17054 | 2905.70 | 1091.43 | 11201.20 | 60.7924% | 4.136.192 | 41.77 | 302.342,78 | 8.495.052 | 4.570.425 | 888.675 |
+| T3 (`5433 NEW`) | `5433` | `port_5433/2026-11-30_15-28-54` | 129.00 | 0.17054 | 2920.92 | 1110.05 | 11231.27 | 60.5530% | 4.151.915 | 41.93 | 301.827,44 | 8.443.005 | 4.669.926 | 810.098 |
+
+- **Consolidado Bateria 2 (`5433` 2× vs `5432 T2`)**:
+  - Throughput: `0.17121` vs `0.17054 req/s` (`+0.39%`; vs média `3×5432` do ciclo: `+0.64%`); Duração: `128.50` vs `129.00 s` (`-0.39%`).
+  - Latências: Avg `2904.58` vs `2905.70 ms` (`-0.04%`), p50 `1106.05` vs `1091.43 ms` (`+1.34%`), p95 `11188.44` vs `11201.20 ms` (`-0.11%`).
+  - Hit Ratio: `60.5531%` vs `60.7924%` (`-0.2393 pp`); Reads totais: `4.158.215,0` vs `4.136.192,0` (`+0.53%`; `normal`: `4.085.579,0` vs `4.058.135,0`, `+0.68%`; `bulkread`: `72.636,0` vs `78.057,0`, `-6.94%`); Volume: `41.93` vs `41.77 GiB` (`+0.38%`); Read Time: `299.987,41` vs `302.342,78 ms` (`-0.78%`); Hits: `8.443.028,5` vs `8.495.052,0` (`-0.61%`); Evictions: `4.669.979,0` vs `4.570.425,0` (`+2.18%`); Reuses: `810.102,5` vs `888.675,0` (`-8.84%`); Index Reads (`pg_statio_user_indexes`): `250.522,5` vs `287.583,0` (`-12.89%`, `Idx Hit% 93.29%` vs `92.37%`, `+0.92 pp`).
+- **Efeito real DiD (`5433 B2` vs `5433 EXP-00-AA`)**: Hit Ratio `-0.0345 pp`, Total Reads `+10.040` (`+0.24%`), Normal Reads `+9.846` (`+0.24%`), Volume `+0.04 GiB` (`+0.09%`), Read Time `-18.817 ms` (`-5.90%`), Throughput `+5.69%`, Evictions `+5.135` (`+0.11%`).
+
+### Análise Forense por Tabela e Índice (`pg_statio_user_tables` — `5433` vs A/A) e Queries (`raw.csv`)
+| Tabela | `AA_5433` Heap / Idx | `B1 (0/2/12)` Heap / Idx (Delta DiD) | `B2 (1/3/15)` Heap / Idx (Delta DiD) |
+|---|---|---|---|
+| `lineitem` | `4.049.113` / `247.377` | `4.066.385` (**+17.272 / +0.4%**) / `176.373` (**-71.005 / -28.7%**) | `4.055.884` (**+6.771 / +0.2%**) / `217.209` (**-30.168 / -12.2%**) |
+| `orders` | `929.006` / `29.432` | `970.515` (**+41.510 / +4.5%**) / `17.047` (**-12.385 / -42.1%**) | `956.720` (**+27.714 / +3.0%**) / `23.382` (**-6.050 / -20.6%**) |
+| `partsupp` | `98.865` / `8.960` | `111.183` (**+12.318 / +12.5%**) / `8.671` (`-289` / `-3.2%`) | `106.152` (**+7.288 / +7.4%**) / `8.792` (`-168` / `-1.9%`) |
+| `part` | `63.852` / `61` | `63.303` (`-549` / `-0.9%`) / `52` (`-9` / `-14.8%`) | `63.811` (`-41` / `-0.1%`) / `57` (`-4` / `-6.6%`) |
+| `customer` | `55.301` / `902` | `55.046` (`-255` / `-0.5%`) / `886` (`-16` / `-1.8%`) | `55.727` (`+426` / `+0.8%`) / `886` (`-16` / `-1.8%`) |
+| `supplier` | `4.998` / `198` | `4.767` (`-230` / `-4.6%`) / `166` (`-32` / `-16.2%`) | `4.921` (`-77` / `-1.5%`) / `166` (`-32` / `-16.2%`) |
+| **Total (6 tabelas)** | `5.201.134` / `286.930` | **`5.271.200` (+70.067)** / **`203.195` (-83.735)** *(líq. `-13.669`)* | **`5.243.214` (+42.081)** / **`250.492` (-36.438)** *(líq. `+5.643`)* |
+
+- **Principais shifts por query vs `3×5432` do ciclo**: `Q10`: `1244.9ms -> B1 1117.3ms (-10.3%) / B2 1175.8ms (-5.6%)`; `Q8`: `1146.2ms -> B1 1064.4ms (-7.1%) / B2 1106.0ms (-3.5%)`; `Q11`: `302.2ms -> B1 419.6ms (+38.8%) / B2 306.8ms (+1.5%)`; `Q12`: `604.2ms -> B1 660.9ms (+9.4%) / B2 666.7ms (+10.3%)`; `Q2`: `1111.0ms -> B1 1059.4ms (-4.6%) / B2 1194.1ms (+7.5%)`; `Q13`: `693.9ms -> B1 685.4ms (-1.2%) / B2 659.1ms (-5.0%)`.
+
+- **Decisão: Descartado** pelos critérios pré-registrados na Seção 7 de `EXP-02-PROB-CLOCK.md` (`Reads <= -2.0%` e `Hit Ratio >= +0.80 pp` DiD para aceite; `Reads > -0.8%` DiD e `Hit Ratio < +0.35 pp` DiD para descarte). Em ambas as configurações (`0/2/12`: `-0.36%` reads DiD / `+0.1068 pp` HR DiD; `1/3/15`: `+0.24%` reads DiD / `-0.0345 pp` HR DiD), proteger páginas de índice ou páginas quentes dentro de `128 MB` desloca páginas de `orders`, `partsupp` e `lineitem` em jogo de soma quase zero.
+  - A branch `exp/prob-clock-admission` (`1c396008c9`) permanece arquivada em `ggustavo/postgres` (sem merge em `PG19_NEW`), `benchmark_pg_new.conf` retornou aos padrões (`1/1/5`) e `EXP-00-AA` (`f8d8ce3e23`) segue como baseline campeã.
+- **Diagnóstico científico para o Ciclo #3**: dois experimentos independentes (`EXP-01-OPT1A` com Ghost List e `EXP-02-PROB-CLOCK` com admissão probatória, prioridade de índices e `usage_count=15`) demonstraram que a política de substituição Clock em `128 MB` sofre de um **gargalo rígido de capacidade** no TPC-H SF=1 (`~1,6 GiB` de conjunto ativo), com teto `< 0,5%` em total reads. O ganho expressivo disponível está em atacar **latência e amplificação de I/O em *index scans* (`~3,5M` random reads de `lineitem`, `read_time` e `heapam_indexscan.c` via `read_stream` / prefetch AIO)** e/ou avaliar políticas de admissão/substituição em workloads OLTP com skew real (`ycsb` / `tpcc`).
