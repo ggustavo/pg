@@ -26,7 +26,7 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 
 ## Protocolo de medição
 - Comum às duas portas (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
-- Divisão de CPU (VPS com 4 vCPUs desde 01/12): PostgreSQL nos cores 0 e 1; BenchBase nos cores 2 e 3, junto com os agentes. Os scripts aplicam com `taskset` (`lib_targets.sh`) e cada rodada grava `cpu_affinity.txt`.
+- Divisão de CPU (VPS com 4 vCPUs desde 01/12): PostgreSQL nos cores 0 e 1; BenchBase nos cores 2 e 3, junto com os agentes. Os scripts aplicam com `taskset` (`lib_targets.sh`) e cada rodada grava `cpu_affinity.txt`. Agentes ficam nos cores 2 e 3 por `/etc/systemd/system/openbot.service.d/cpu-affinity.conf`.
 - Sempre uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock`; a partir do `EXP-07`, comparação com a referência fixa abaixo, com triagem de 1 rodada.
 - Cargas de escrita: restaurar `<workload>_clean` com `STRATEGY FILE_COPY` antes de cada rodada.
 - YCSB-B: `scalefactor=1000`, Zipf 0,99, pesos `95,0,0,5,0,0`, 4 terminais, aquecimento 60 s, medição 300 s. TPC-C: 10 armazéns. Os XML ficam em `benchbase-postgres/config/postgres/`, fora do Git.
@@ -92,7 +92,6 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
 
 ## Pendências
-- CPU dos agentes: limitação aos cores 2 e 3 aplicada só nos processos em execução; se perde ao reiniciar o OpenBot ou a máquina. Falta `CPUAffinity=2 3` no serviço (senha de administrador recusada). Antes de medir, conferir `nproc` = 2 num shell de agente.
 - Refazer a referência e todos os experimentos na nova divisão de CPU (4 vCPUs), quando o usuário pedir. Manter os resultados antigos.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 - Citações clássicas do plano `EXP-04` foram feitas de memória; conferir antes do artigo.
