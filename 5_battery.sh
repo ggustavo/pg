@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Bateria completa de um alvo: para cada workload, aquecimento (descartado) + rodadas válidas.
+# Bateria completa de um alvo: N rodadas por workload, cada uma partindo do pacote congelado.
+# Rodadas de aquecimento (descartadas) são opcionais e desligadas por padrão.
 # A trava fica com a bateria do começo ao fim.
 
 set -e
@@ -9,7 +10,7 @@ source "$SCRIPT_DIR/lib_targets.sh"
 
 usage() {
     echo "Usage: $0 <target> [--rounds N] [--warmup N] [workload...]"
-    echo "  defaults: --rounds 5 --warmup 1, workloads: ycsb tpcc tpch"
+    echo "  defaults: --rounds 5 --warmup 0, workloads: ycsb tpcc tpch"
     exit 1
 }
 
@@ -17,7 +18,7 @@ usage() {
 TARGET=$1
 shift
 ROUNDS=5
-WARMUP=1
+WARMUP=0
 WORKLOADS=()
 while [ $# -gt 0 ]; do
     case "$1" in

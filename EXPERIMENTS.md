@@ -34,7 +34,7 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 - Comparabilidade: o `summary.md` da bateria confere commit, pacote, assinatura do XML, CPUs e parâmetros. Só mudam os parâmetros da própria abordagem.
 
 ## Referência da base
-- **Ainda não existe.** Bateria pedida pelo usuário em 01/12: base, 1 aquecimento (descartado) + 5 rodadas válidas em YCSB-B, TPC-C e TPC-H (`./5_battery.sh base`). Depois, base não roda de novo sem autorização dele.
+- **Ainda não existe.** Bateria pedida pelo usuário em 01/12: base, 5 rodadas em YCSB-B, TPC-C e TPC-H, sem rodada de aquecimento (`./5_battery.sh base`). Depois, base não roda de novo sem autorização dele.
 - Triagem de versões: 1 rodada; descarte imediato se estourar um limite com folga (limites a definir pela variação da referência); senão, mais 2 rodadas e decisão pela média das 3.
 
 ## Experimentos anteriores (não refazer)

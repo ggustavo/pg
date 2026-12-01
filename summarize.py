@@ -102,7 +102,7 @@ def main():
         sys.exit("Error: no rounds in rounds.tsv")
 
     lines = [f"# Resumo da bateria `{os.path.basename(os.path.normpath(battery))}`", "",
-             "Aquecimento fora das contas. Os contadores de leitura e escrita incluem os 60 s de aquecimento"
+             "Os contadores de leitura e escrita incluem os 60 s de aquecimento"
              " interno do YCSB e do TPC-C; vazão e latência são só do período medido."]
     table_rows = []
     for workload in dict.fromkeys(r["workload"] for r in rounds):

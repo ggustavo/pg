@@ -105,10 +105,10 @@ Stop the server, delete `data/` (data, WAL and log), verify the checksum, extrac
 
 ### Full battery (preferred)
 ```bash
-./5_battery.sh base                                   # 1 warm-up + 5 valid rounds of ycsb, tpcc and tpch
+./5_battery.sh base                                   # 5 rounds of ycsb, tpcc and tpch
 ./5_battery.sh harx_2026_12_01_14_30 --rounds 3 ycsb  # custom rounds and workloads
 ```
-Warm-up rounds are discarded. The battery holds the lock from start to end, stops at the first failure and writes mean, standard deviation and coefficient of variation to `summary.md`.
+No warm-up round by default, as every round starts from the same package (`--warmup N` adds discarded rounds). The battery holds the lock from start to end, stops at the first failure and writes mean, standard deviation and coefficient of variation to `summary.md`.
 
 ### Single round
 ```bash
