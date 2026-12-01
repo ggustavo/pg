@@ -40,10 +40,11 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | Carga | Vazão média ± desvio (CV) | p95 | Acerto no cache | Leituras de relação (total) | Escritas de relação (total) |
 |---|---|---|---|---|---|
 | YCSB-B | 12890 ± 193 req/s (1,49%) | 1,140 ms | 92,51% | 1525256 | 189805 |
-| TPC-C | 883,6 ± 120 req/s (13,59%) | 9,10 ms | 98,84% | 695013 | 494059 |
+| TPC-C (rodadas 1, 2, 4, 5, 6) | 959,2 ± 66 req/s (6,93%) | 8,44 ms | 99,01% | 697527 | 481111 |
 | TPC-H | 0,172 ± 0,003 consultas/s (1,49%) | 11,2 s | 60,67% | 4143873 | 101 |
 
-- Ruído medido: YCSB-B e TPC-H com CV de cerca de 1,5%. TPC-C com CV de 13,6% por causa da rodada 3 (680 req/s, cerca de 25% abaixo das outras; sem a rodada 3 o CV seria de cerca de 4,6%). Causa não investigada; CPU não saturou nessa rodada.
+- Ruído medido: YCSB-B e TPC-H com CV de cerca de 1,5%. TPC-C com CV de 6,9%, o mais ruidoso.
+- TPC-C, rodada 3 excluída a pedido do usuário (680 req/s, cerca de 25% abaixo das outras; causa não investigada, CPU não saturou). Dados em `benchbase-postgres/results_excluded/tpcc_base_2026-12-01_19-37-35/`; motivo em `EXCLUDED.md` na pasta da bateria. Substituída uma única vez pela rodada 6 (1057 req/s, a maior de todas, bateria `results_batteries/2026-12-01_20-42-16_base/`). A troca elevou a média de 884 para 959 req/s (+8,6%). Com as 6 rodadas, a média seria cerca de 913 req/s e o CV cerca de 14% (conta do Orquestrador): a variação real do TPC-C é grande; ao comparar versões, usar o desvio como margem.
 - Leituras de relação (total) são as estáveis. As "leituras normal (client backend)" variam entre rodadas no TPC-H (CV 17,7%); causa não verificada (possivelmente leituras divididas entre processos de I/O com `io_method=worker`). Contadores incluem os 60 s de aquecimento interno do YCSB e do TPC-C.
 - YCSB e TPC-C usam `TRANSACTION_SERIALIZABLE`: o TPC-C tem centenas de milhares de erros de serialização por rodada (informado pelo Bench-Ops, não conferido por mim). Vale a mesma configuração para base e versões; decisão sobre mantê-la fica com o usuário.
 - A geração do pacote do TPC-H levou 91 min (carga lenta, causa não verificada); o usuário decidiu não corrigir, pois o pacote é gerado uma única vez.
