@@ -4,6 +4,7 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib_targets.sh"  # BENCH_CPUS
 PSQL="$SCRIPT_DIR/PG19_BASE/tmp_install/bin/psql"
 BENCHBASE_DIR="$SCRIPT_DIR/benchbase-postgres"
 
@@ -86,7 +87,7 @@ for workload in "${WORKLOADS[@]}"; do
     generate_config "$workload" "$PORT" "$workload"
     
     # Run Benchbase loader
-    LANG=en_US.UTF-8 java -Duser.language=en -Duser.country=US -jar benchbase.jar -b "$workload" -c "config/postgres/run_${workload}_config.xml" --create=true --load=true
+    LANG=en_US.UTF-8 taskset -c "$BENCH_CPUS" java -Duser.language=en -Duser.country=US -jar benchbase.jar -b "$workload" -c "config/postgres/run_${workload}_config.xml" --create=true --load=true
 
     # Post-load maintenance: refresh stats and flush dirty pages
     echo "Running VACUUM ANALYZE + CHECKPOINT on '$workload'..."

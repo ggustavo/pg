@@ -151,7 +151,12 @@ trap 'kill "$VMSTAT_PID" 2>/dev/null || true' EXIT
 
 # Run Benchbase test
 echo "Results will be saved in: benchbase-postgres/$RESULTS_DIR/"
-LANG=en_US.UTF-8 java -Duser.language=en -Duser.country=US -jar benchbase.jar -b "$WORKLOAD" -c "config/postgres/run_${WORKLOAD}_config.xml" --execute=true -d "$RESULTS_DIR"
+# Keep with the run which CPUs the server and the load generator were allowed to use
+{
+    echo "postgres: $(taskset -pc "$(head -n 1 "$DATA_DIR/postmaster.pid")" | awk -F': ' '{print $2}')"
+    echo "benchbase: $BENCH_CPUS"
+} > "$RESULTS_DIR/cpu_affinity.txt"
+LANG=en_US.UTF-8 taskset -c "$BENCH_CPUS" java -Duser.language=en -Duser.country=US -jar benchbase.jar -b "$WORKLOAD" -c "config/postgres/run_${WORKLOAD}_config.xml" --execute=true -d "$RESULTS_DIR"
 
 kill "$VMSTAT_PID" 2>/dev/null || true
 trap - EXIT

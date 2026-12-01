@@ -6,6 +6,10 @@
 #   <nome>_AAAA_MM_DD_HH_MM     versão congelada em versions/, porta 5433
 #   5433                        versão em execução; senão a última iniciada; senão a mais recente
 
+# Divisão de CPU: PostgreSQL em 2 cores próprios; BenchBase nos outros 2, junto com os agentes
+PG_CPUS="0,1"
+BENCH_CPUS="2,3"
+
 VERSIONS_DIR="$SCRIPT_DIR/versions"
 NEW_DATA_DIR="$SCRIPT_DIR/data_new"
 ACTIVE_FILE="$VERSIONS_DIR/ACTIVE"

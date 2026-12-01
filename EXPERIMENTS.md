@@ -15,7 +15,7 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 | Versões compiladas | `versions/<nome>_AAAA_MM_DD_HH_MM/` (porta `5433`); `PG19_NEW` é só a oficina de código |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados carregados nas duas portas | TPC-H SF=1; YCSB 1154 MB e TPC-C 1040 MB, com `<workload>_clean` |
-| Próximo passo | Pesquisador analisar os números do `EXP-07` |
+| Próximo passo | Refazer referência e experimentos com 4 vCPUs, quando o usuário pedir |
 
 ## Versões nomeadas (desde 01/12)
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -26,12 +26,14 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 
 ## Protocolo de medição
 - Comum às duas portas (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
+- Divisão de CPU (VPS com 4 vCPUs desde 01/12): PostgreSQL nos cores 0 e 1; BenchBase nos cores 2 e 3, junto com os agentes. Os scripts aplicam com `taskset` (`lib_targets.sh`) e cada rodada grava `cpu_affinity.txt`.
 - Sempre uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock`; a partir do `EXP-07`, comparação com a referência fixa abaixo, com triagem de 1 rodada.
 - Cargas de escrita: restaurar `<workload>_clean` com `STRATEGY FILE_COPY` antes de cada rodada.
 - YCSB-B: `scalefactor=1000`, Zipf 0,99, pesos `95,0,0,5,0,0`, 4 terminais, aquecimento 60 s, medição 300 s. TPC-C: 10 armazéns. Os XML ficam em `benchbase-postgres/config/postgres/`, fora do Git.
 - Até o `EXP-06`: DiD (diferença na `5433` contra a `5432`, descontada a A/A). Desde o `EXP-07`: diferença da versão contra a média da referência fixa. Em teste de duração fixa, olhar também leituras por transação.
 
 ## Referência fixa YCSB-B (desde `EXP-07`)
+- **Invalidada em 01/12 pela mudança de máquina e de divisão de CPU.** A tabela abaixo é só registro (2 vCPUs compartilhados). O usuário decidiu refazer todos os experimentos; não iniciar sem pedido dele.
 - Base e A/A não rodam mais (pedido do usuário). Referência: 10 rodadas do mesmo código `f8d8ce3e23`, carga, duração (300 s) e parâmetros registrados idênticos, feitas em 01/12 nos ciclos `EXP-05` e `EXP-06`: 6 de `aa_calib_2026_12_01_04_54` e 4 de `base`, em `benchbase-postgres/results/ycsb/`. Ficou de fora a primeira rodada de cada bateria (`base/2026-12-01_05-59-09` e `base/2026-12-01_08-59-58`), bem mais rápida que as demais. Não apagar.
 - Refazer só com autorização do usuário, se mudar configuração, templates, XML, BenchBase ou máquina. Variação entre dias não medida; sem rodada de controle, uma mudança da máquina pode passar despercebida.
 
@@ -90,7 +92,7 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
 
 ## Pendências
-- Máquina: o usuário pretende aumentar os cores da VPS (a referência fixa foi medida com 2 vCPUs). Se `nproc` for diferente de 2, ela não vale: pedir autorização para refazê-la antes de comparar.
+- Refazer a referência e todos os experimentos na nova divisão de CPU (4 vCPUs), quando o usuário pedir. Manter os resultados antigos.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 - Citações clássicas do plano `EXP-04` foram feitas de memória; conferir antes do artigo.
 - `EXP-08-PBM-PORT` (linha de base PBM, fora da linhagem): plano pronto em `Shared/research/plans/EXP-08-PBM-PORT.md`, aguardando o Orquestrador abrir o ciclo. Pesquisa de base em `Shared/research/pbm/REPORT.md`.

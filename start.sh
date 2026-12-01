@@ -77,9 +77,9 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
         PG_OPTS="$PG_OPTS $EXTRA_PG_OPTS"
     fi
 
-    echo "Starting Postgres server..."
+    echo "Starting Postgres server (CPUs $PG_CPUS)..."
     # 9>&-: the server must not inherit the benchmark lock held by the caller
-    "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "$PG_OPTS" -l "$POSTGRES_DATA_DIR/server.log" -w start 9>&-
+    taskset -c "$PG_CPUS" "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "$PG_OPTS" -l "$POSTGRES_DATA_DIR/server.log" -w start 9>&-
     if [ "$PORT" = "5433" ]; then
         echo "$LABEL" > "$RUNNING_FILE"
         echo "$LABEL" > "$ACTIVE_FILE"
