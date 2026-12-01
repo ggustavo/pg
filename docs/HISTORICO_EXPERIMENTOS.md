@@ -225,3 +225,56 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 - **Sinal prévio (não é benchmark)**: sanidade do PG-Dev, só leitura, zipf 1.01, 32 MB: `ebres_sweep` +8,4% de leituras.
 - **Achado por leitura de código (efeito não medido isoladamente)**: em `EbresGetVictim` (`freelist.c`), o maior `score` é despejado e `score *= ebres_dirty_penalty` para páginas sujas; com 2.0, páginas sujas são **preferidas** como vítimas, o oposto do custo assimétrico do EBRES. O código segue o pseudocódigo do plano (§3.4). É consistente com o aumento das escritas síncronas, mas não explica a piora no teste só de leitura, logo deve haver outra causa.
 - **Próximos passos sugeridos**: (1) Pesquisador revisar o sinal da penalidade; (2) isolar com `ebres_dirty_penalty=1` (SIGHUP, sem recompilar); (3) investigar a alta de leituras de índice e o caso só de leitura; (4) a ablação `ebres_sample_size=1` fica confundida porque o bgwriter quase para; (5) comparar leituras por transação em testes de duração fixa.
+
+---
+
+## Diagnóstico EXP-05-EBRES-HORIZON (evidência de reuso com horizonte de Little — YCSB-B, Direct I/O)
+
+- **Plano**: `research/plans/EXP-05-EBRES-HORIZON.md`. **Branch**: `exp/ebres-horizon`, commit `a52b64bf03` sobre `412db4cb98`, sem merge.
+- **Versões**: `aa_calib_2026_12_01_04_54` (`f8d8ce3e23`, igual à base), `ebreshz_2026_12_01_05_47` (`ebres_horizon`, `horizon_factor=1`, `sample_size=8`, `alpha=0.5`, `history_factor=1`, `dirty_penalty=1`), `ebresa1_2026_12_01_05_49` (ablação A1: `412db4cb98`, `ebres_sweep`, mesmos valores, `dirty_penalty=1`).
+- **Corretude (PG-Dev)**: 0 warnings; `make check` 243/243, isolation 141/141, `pg_buffercache`, `pg_prewarm` e `amcheck` em horizon, horizon extremo, sweep e clock; 11 estresses sem PANIC/TRAP/leak; TPC-H Q1–Q22 idênticas à base; shmem com `clock` igual à base. **Falhou**: com `ebres_sample_size=1`, `buffers_clean` = 0 no YCSB-B (a correção D3 do plano não tem efeito, pois a expulsão zera o `usage_count` do escolhido). Evidências em `research/evidence/EXP-05-EBRES-HORIZON/`.
+- **Execução (Bench-Ops)**: 12 rodadas sequenciais em 3 blocos alternados, base compartilhada (3 rodadas; o plano pedia 2 por comparação); YCSB-B `scalefactor=1000`, Zipf 0,99, `95,0,0,5,0,0`, 4 terminais, `SERIALIZABLE`, 60 s + 300 s; `ycsb` restaurado do template em cada rodada.
+
+| Rodada | Alvo | Pasta (`results/`) | Req/s | p95 (ms) | Hit % | Reads normal | Reads/tx | Escritas backend | bgwriter clean | idx_blks_read | heap_blks_read |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | base | `ycsb/base/2026-12-01_05-59-09` | 12949 | 1.156 | 92.572 | 1465023 | 0.377 | 29008 | 154524 | 109649 | 1381493 |
+| 2 | aa_calib | `ycsb/aa_calib_2026_12_01_04_54/2026-12-01_06-05-46` | 11326 | 1.201 | 92.650 | 1314535 | 0.386 | 20089 | 144585 | 98882 | 1241641 |
+| 3 | ebreshz | `ycsb/ebreshz_2026_12_01_05_47/2026-12-01_06-12-18` | 10259 | 1.307 | 93.483 | 1051328 | 0.342 | 75232 | 113152 | 56954 | 1020413 |
+| 4 | ebresa1 | `ycsb/ebresa1_2026_12_01_05_49/2026-12-01_06-18-40` | 11133 | 1.215 | 91.887 | 1355537 | 0.405 | 63373 | 133032 | 143840 | 1237689 |
+| 5 | ebreshz | `ycsb/ebreshz_2026_12_01_05_47/2026-12-01_06-25-04` | 11254 | 1.299 | 93.464 | 1093921 | 0.323 | 78289 | 117580 | 59010 | 1060948 |
+| 6 | ebresa1 | `ycsb/ebresa1_2026_12_01_05_49/2026-12-01_06-31-48` | 11329 | 1.197 | 91.870 | 1373221 | 0.403 | 65389 | 133896 | 145526 | 1253669 |
+| 7 | base | `ycsb/base/2026-12-01_06-38-41` | 10858 | 1.231 | 92.665 | 1279449 | 0.391 | 15760 | 144867 | 96090 | 1209449 |
+| 8 | aa_calib | `ycsb/aa_calib_2026_12_01_04_54/2026-12-01_06-45-05` | 11749 | 1.184 | 92.629 | 1348879 | 0.381 | 19003 | 150362 | 101194 | 1273663 |
+| 9 | aa_calib | `ycsb/aa_calib_2026_12_01_04_54/2026-12-01_06-51-34` | 11795 | 1.166 | 92.656 | 1300905 | 0.366 | 17134 | 145085 | 97528 | 1229379 |
+| 10 | base | `ycsb/base/2026-12-01_06-58-09` | 11593 | 1.172 | 92.656 | 1303495 | 0.375 | 22799 | 140703 | 97916 | 1231643 |
+| 11 | ebresa1 | `ycsb/ebresa1_2026_12_01_05_49/2026-12-01_07-04-36` | 9629 | 1.311 | 92.008 | 1170649 | 0.405 | 52115 | 120317 | 124584 | 1072024 |
+| 12 | ebreshz | `ycsb/ebreshz_2026_12_01_05_47/2026-12-01_07-11-01` | 11216 | 1.253 | 93.445 | 1105370 | 0.327 | 79786 | 118066 | 59497 | 1071961 |
+
+### Consolidado (médias; DiD = (versão − base) − (A/A − base), relativo à base)
+
+| Métrica | Base | A/A | ebreshz | A1 | A/A vs base | DiD ebreshz | DiD A1 |
+|---|---|---|---|---|---|---|---|
+| Vazão (req/s) | 11800 | 11623 | 10909 | 10697 | -1.50% | -6.05% | -7.85% |
+| Latência média (ms) | 0.340 | 0.343 | 0.366 | 0.375 | +0.98% | +6.87% | +9.32% |
+| p50 (ms) | 0.154 | 0.153 | 0.150 | 0.155 | -0.43% | -1.74% | +1.52% |
+| p95 (ms) | 1.186 | 1.184 | 1.286 | 1.241 | -0.22% | +8.65% | +4.83% |
+| Hit ratio (%) | 92.631 | 92.645 | 93.464 | 91.921 | +0.01 pp | +0.82 pp | -0.72 pp |
+| Reads `normal` | 1349322 | 1321440 | 1083540 | 1299802 | -2.07% | -17.63% | -1.60% |
+| Reads `normal` por transação | 0.381 | 0.378 | 0.331 | 0.404 | -0.87% | -12.37% | +6.91% |
+| Read time `normal` (ms) | 157832 | 154567 | 133635 | 151897 | -2.07% | -13.26% | -1.69% |
+| Escritas de backend `normal` | 22522 | 18742 | 77769 | 60292 | -16.78% | +262.08% | +184.49% |
+| Write time de backend `normal` (ms) | 2510 | 2047 | 10351 | 7230 | -18.45% | +330.90% | +206.54% |
+| bgwriter `buffers_clean` | 146698 | 146677 | 116266 | 129082 | -0.01% | -20.73% | -11.99% |
+| Escritas de relação, todos os processos | 170995 | 167172 | 195623 | 191001 | -2.24% | +16.64% | +13.94% |
+| Escritas de relação por transação | 0.0483 | 0.0478 | 0.0597 | 0.0594 | -1.05% | +24.64% | +24.07% |
+| `idx_blks_read` | 101218 | 99201 | 58487 | 137983 | -1.99% | -40.22% | +38.32% |
+| `heap_blks_read` | 1274195 | 1248228 | 1051107 | 1187794 | -2.04% | -15.47% | -4.74% |
+| CPU user (%) | 31.10 | 29.68 | 28.42 | 27.68 | -4.58% | -4.06% | -6.43% |
+| CPU iowait (%) | 23.04 | 23.99 | 25.72 | 26.51 | +4.13% | +7.48% | +10.95% |
+
+- **Contadores `ebreshz`** (despejos por rodada; probação / com evidência / condenados, classes exclusivas): R3 786.583 / 216.585 / 74.243; R5 818.103 / 224.621 / 77.785; R12 825.774 / 227.650 / 78.667 (cerca de 73% / 20% / 7%).
+- **Ruído** (desvio combinado de base e A/A, 3+3 rodadas): vazão 6,6%, p95 2,6%, hit 0,04 pp, reads `normal` 5,5%, reads/tx 2,5%, escritas de backend 23,3%. A vazão da base variou de 10.858 a 12.949 req/s; a queda de vazão de `ebreshz` e A1 não sai do ruído. As três rodadas de `ebreshz` têm p95 acima das seis de base e A/A.
+- **Logs**: 58.856 linhas `ERROR`, todas `could not serialize access` (esperadas com `SERIALIZABLE`); 0 `FATAL`, `PANIC` ou `TRAP` na bateria.
+- **Decisão: Descartado** (Seção 8): p95 +8,65% (> +5%) e vazão −6,05% (< −3%, dentro do ruído). Escritas de backend +262% também reprovam o aceite (≤ +20%). Passaram no aceite: hit +0,82 pp (≥ +0,50), reads/tx −12,4% (≤ −5%) e `idx_blks_read` −40,2%. Campeão inalterado: base.
+- **A1**: `ebres_sweep` com `dirty_penalty=1` continua pior que o CLOCK em hit (−0,72 pp) e reads/tx (+6,9%); pelo critério do plano (Seção 7), isso confirma D2.
+- **Limites**: `pg_stat_io` e `pg_stat_database` incluem o aquecimento, e a leitura por transação usa só as transações medidas (aproximada). Causa das escritas síncronas e do p95 não investigada. Não executados: A2–A5, YCSB-A, TPC-C, TPC-H em benchmark, custo de CPU e testes TAP.
