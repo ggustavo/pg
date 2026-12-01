@@ -63,7 +63,7 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
   - **`normal` (`5432` / `5433`)**: `4.076.835` / `4.075.733` reads (`34.93` / `35.65 GiB`), `303.947` / `314.898 ms` read_time, `4.562.805` / `4.657.056` evictions.
   - **`bulkread` (`5432` / `5433`)**: `78.396` / `72.442` reads (`6.85` / `6.25 GiB`), `4.395` / `3.906 ms` read_time, `888.724` / `810.085` reuses.
 - **Conclusão diagnóstica**: ~98% das leituras e ~98.6% do tempo de I/O ocorrem em contexto `normal`, com ~4.6M de evictions e ~60.6%–60.8% de hit ratio por execução — cenário ideal para medir melhorias reais da `OPT_1` sobre o ruído de ~3% da VPS.
-- *Nota de auditoria*: 4 diretórios intermediários sobrepostos durante a transição (`19-40-58`, `19-41-08` em `5433`; `19-43-36`, `19-43-45` em `5432`) foram isolados em `benchbase-postgres/results_contaminated/`.
+- *Nota de auditoria*: 4 diretórios intermediários sobrepostos durante a transição (`19-40-58`, `19-41-08` em `5433`; `19-43-36`, `19-43-45` em `5432`) foram isolados fora do painel e removidos na limpeza de 01/12.
 
 ---
 
