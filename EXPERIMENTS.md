@@ -3,6 +3,8 @@
 ## Objetivo
 Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG19_NEW`, porta `5433`) em comparação com a baseline intocável (`PG19_BASE`, porta `5432`), reduzindo I/O físico e melhorando throughput e latência em cargas OLAP/OLTP.
 
+**Escopo a partir do Ciclo #4 (regra do usuário, 30/11)**: o objetivo é uma nova política de gerenciamento de buffer para artigo (linha CLOCK / EBRES / PBM). Cada experimento parte da base limpa `f8d8ce3e23`, compara com parâmetros idênticos e só acrescenta GUCs da própria abordagem. Campeão desta linhagem: `EXP-00-AA`. Prioridade de workload: `ycsb` > `tpcc` > `tpch` (controle). Isto substitui a prioridade de `tpch` descrita abaixo.
+
 ---
 
 ## Prioridade e Integridade dos Dados
@@ -27,8 +29,8 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 1. **`EXP-00-AA`** *(concluído — baseline inicial)*: Calibração do ambiente na Etapa 1 — ativação de estatísticas de I/O (`pg_stat_io`, `pg_stat_checkpointer`, `pg_stat_wal`, `track_io_timing`, `track_wal_io_timing`), validação de `debug_io_direct=data`, suporte a backup/restore via template limpo para workloads de escrita (`tpcc`, `ycsb`), trava anti-concorrência (`flock`), calibração de `tpch` (SF=1) e teste A/A sequencial (`5432` vs `5433`).
 2. **`EXP-01-OPT1A` (`OPT_1a`) — Ghost List (`CXBGhostArray`)** *(concluído — descartado)*: Cache de metadados lock-free / 2-way set-associative com boost de `usage_count` em re-acessos recentes no `PG19_NEW`.
 3. **`EXP-02-PROB-CLOCK` — Admissão Probatória + Prioridade de Índices + `usage_count` Estendido** *(concluído — descartado)*: Proteção de índices (`index_init=2..3`), teto estendido (`max=12..15`) e admissão probatória de heap (`heap_init=0..1`) em `IOCONTEXT_NORMAL`.
-4. **`EXP-03-INDEX-AIO-PREFETCH` — `ReadStream` + AIO Prefetch em B-Tree Index Scans** *(concluído — **CAMPEÃO VIGENTE** em `PG19_NEW` `29253e7750`)*: Look-ahead não destrutivo em `BTScanOpaqueData->currPos.items[]` via `ReadStream` (`READ_STREAM_DEFAULT | READ_STREAM_USE_BATCHING`) e `io_method=worker` no TPC-H SF=1 (`Throughput +69,33%`, `read_time -54,14%`).
-5. **Ciclo #4 — Próximos Candidatos**: (a) eliminar regressões localizadas (`Q9 +34,80%`, `Q5 +18,12%`, `Q12 +13,71%`, `Q4 +10,85%`) via ajuste de `index_scan_prefetch_min_blocks` (`4`/`8`) ou filtro/heurística em scans curtos de alta seletividade temporal + look-ahead entre páginas folha B-Tree adjacentes; (b) avaliar `io_method=io_uring` vs `worker` em cima do `EXP-03`; (c) validação em cargas OLTP com escrita/concorrência (`ycsb` / `tpcc`).
+4. **`EXP-03-INDEX-AIO-PREFETCH` — `ReadStream` + AIO Prefetch em B-Tree Index Scans** *(concluído — resultado de engenharia preservado na branch `PG19_NEW` `29253e7750`, **fora da linhagem do artigo**)*: Look-ahead não destrutivo em `BTScanOpaqueData->currPos.items[]` via `ReadStream` (`READ_STREAM_DEFAULT | READ_STREAM_USE_BATCHING`) e `io_method=worker` no TPC-H SF=1 (`Throughput +69,33%`, `read_time -54,14%`).
+5. **`EXP-04-EBRES-SWEEP` — Escolha em janela da varredura com predição EWMA de reuso** *(concluído — descartado)*: `exp/ebres-sweep` (`412db4cb98`), YCSB-B. Próximo passo sugerido: revisar o sinal da penalidade de página suja e isolar com `ebres_dirty_penalty=1`.
 6. **Backlog / Onda 2**: `OPT_1d` (otimização de contenção/CAS em read hits), S3-FIFO / CLOCK-Pro / Clean-First Eviction em OLTP.
 
 ---
@@ -41,6 +43,7 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 | `EXP-01-OPT1A` | `opt_1a_completed` | `tpch` | Ghost List 2-way lock-free em shmem (`CXBGhostArray`, `256 KiB`) com boost `usage_count=3` em misses `context=normal` (`strategy==NULL`) | `buffer_ghost_list_size_factor=2`, `buffer_ghost_list_boost=3` (`exp/opt1a-ghost-list`, `ff4ef465a6`) | 0.17530 | 0.17279 | -1.43% | 60.79% / 60.71% | 4.145.769 / 4.129.702 (-0.39%) | 293.032 / 296.708 (+1.25%) | Concluído | Descartado | 5 rodadas intercaladas (3×5433, 2×5432); sinal real vs A/A de 5433 (`-0.48%` reads normais, `+0.12 pp` hit ratio) abaixo do limiar de aceite (`>=1.5%` / `+0.50 pp`) e de ajuste fino (`>=0.5%` / `+0.25 pp`) |
 | `EXP-02-PROB-CLOCK` | `cycle_2_completed` | `tpch` | Admissão probatória de heap, prioridade inicial para índices (`RELKIND_INDEX`) e teto estendido de `usage_count` nos 4 bits nativos de `BufferDesc.state` (`strategy==NULL`) | B1: `0/2/12`; B2: `1/3/15` (`exp/prob-clock-admission`, `1c396008c9`) | 0.16990 | 0.16800 | -1.15% | 60.79% / 60.69% | 4.139.561 / 4.133.423 (-0.15%) | 304.073 / 305.728 (+0.54%) | Concluído | Descartado | B1 (`0/2/12`, 5 rodadas): idx `-29.29%` (`-84.2k`), mas heap `+70.1k` -> reads `-0.36%` DiD / HR `+0.1068 pp` DiD. B2 (`1/3/15`, 3 rodadas): idx `-12.89%`, heap `+42.1k` -> reads `+0.24%` DiD / HR `-0.0345 pp` DiD. Branch arquivada sem merge. |
 | `EXP-03-INDEX-AIO-PREFETCH` | `cycle_3_completed` | `tpch` | Prefetch assíncrono via `ReadStream` (`READ_STREAM_USE_BATCHING`) + `io_method=worker` em `IndexFetchHeapData` via look-ahead em `BTScanOpaqueData->currPos.items[]` | `index_scan_read_stream_prefetch=on`, `index_scan_prefetch_min_blocks=2` (`PG19_NEW`, `29253e7750`) | 0.1732 | 0.2933 | **+69.33%** | 60.78% / 58.34% | 4.148.129 / 3.952.433 (**-4.72%**) | 296.572 / 136.021 (**-54.14%**) | Concluído | **Campeão** | 5 rodadas intercaladas (3×5433 vs 2×5432); duração `127.00 -> 75.00 s` (`-40.94%`), `p95 -54.96%`, `read_bytes +0.43%` (`+0.13%` DiD), `Q7 -75.70%`, `Q21 -70.03%`, `Q18 -47.29%`. Merge `--ff-only` em `PG19_NEW` (`29253e7750`). |
+| `EXP-04-EBRES-SWEEP` | `cycle_4_completed` | `ycsb` (B) | Em `StrategyGetBuffer`, despejar entre N buffers sob o ponteiro o de maior tempo previsto até o próximo acesso (EWMA + histórico pós-evicção) | `buffer_replacement_policy=ebres_sweep`, `ebres_sample_size=8`, `ebres_alpha=0.5`, `ebres_history_factor=1.0`, `ebres_dirty_penalty=2.0` (`412db4cb98`) | 11354 | 10862 | -4.34% | 92.70% / 91.75% | 1.250.837 / 1.370.151 `normal` (+9.54%; +13.25 DiD) | 147.683 / 158.101 `normal` (+7.05%) | Concluído | Descartado | A/A + Fase 2, 5 rodadas cada (3×5433, 2×5432); acerto `-0.96 pp` DiD, p95 `+10.09` DiD, escritas síncronas de backend `+550.9%`. YCSB-A, TPC-C, TPC-H, pgbench e ablações não rodados. Branch arquivada sem merge. |
 
 ---
 
@@ -172,3 +175,51 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 - **Decisão: NOVO CAMPEÃO (`EXP-03-INDEX-AIO-PREFETCH`)** — superou com larga folga todos os critérios da Seção 7.3 de `EXP-03-INDEX-AIO-PREFETCH.md` (meta `Throughput >= +5.0%` -> alcançou **`+69.33%`**; meta `read_time <= -8.0%` -> alcançou **`-54.14%`** vs `5432` / **`-57.33%`** DiD; meta `read_bytes <= +2.0%` -> manteve **`+0.43%`** vs `5432` / **`+0.13%`** DiD).
   - A branch `exp/index-aio-prefetch` foi promovida por `--ff-only` em `PG19_NEW` (`29253e7750`) e enviada para `ggustavo/postgres`, com `benchmark_pg_new.conf` ativo (`index_scan_read_stream_prefetch=on`, `index_scan_prefetch_min_blocks=2`). `PG19_BASE` (`5432`) permanece intocada em `f8d8ce3e23`.
 - **Diagnóstico científico para o Ciclo #4**: (1) investigar e mitigar as regressões localizadas (`Q9`, `Q5`, `Q12`, `Q4`) avaliando `index_scan_prefetch_min_blocks` (`4`/`8`) vs look-ahead além da página folha atual; (2) comparar `io_method=io_uring` vs `io_method=worker` aproveitando a base `ReadStream` de `EXP-03` para reduzir overhead de despacho de workers em rajadas médias; (3) validar o novo campeão e políticas de buffer em workloads OLTP (`ycsb` / `tpcc`).
+
+---
+
+## Diagnóstico EXP-04-EBRES-SWEEP (Política de substituição preditiva — YCSB-B, Direct I/O)
+
+- **Plano**: `research/plans/EXP-04-EBRES-SWEEP.md`. **Branch**: `exp/ebres-sweep`, commit `412db4cb98` sobre `f8d8ce3e23`, sem merge.
+- **Corretude (PG-Dev)**: `make check` 243/243 e isolation 141/141 em `clock` e `ebres_sweep` (build com asserts, cópia separada); TPC-H Q1–Q22 idênticas à 5432; shmem com `clock` igual à base e +512 KiB com `ebres_sweep`. Não verificado: testes TAP.
+- **Carga**: YCSB `scalefactor=1000` (1154 MB) e TPC-C 10 armazéns (1040 MB) nas duas portas, com templates `<workload>_clean`. Execução YCSB-B: `skewFactor=0.99`, pesos `95,0,0,5,0,0`, 4 terminais, warmup 60 s, 300 s, rate ilimitado (XML em `benchbase-postgres/`, fora do Git). `pg_stat_io` inclui o aquecimento.
+
+### Rodadas oficiais (A/A = P1 com `clock` na 5433; P2 = `ebres_sweep`)
+
+| Fase | Rodada | Porta | Pasta | Throughput | p95 (ms) | Hit % | Reads normal | Read time ms | Escritas backend | bgwriter clean | idx_blks_read |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| P1 | 1 | 5433 | `ycsb/port_5433/2026-12-01_01-57-19` | 11504.3 | 1.183 | 92.651 | 1302936 | 149145 | 21598 | 141292 | 97848 |
+| P1 | 1 | 5432 | `ycsb/port_5432/2026-12-01_02-03-42` | 11492.7 | 1.176 | 92.641 | 1350115 | 151293 | 22044 | 146143 | 101012 |
+| P1 | 2 | 5433 | `ycsb/port_5433/2026-12-01_02-10-30` | 11578.1 | 1.162 | 92.666 | 1277173 | 145181 | 22020 | 137485 | 96221 |
+| P1 | 2 | 5432 | `ycsb/port_5432/2026-12-01_02-17-13` | 11119.6 | 1.177 | 92.657 | 1301300 | 146506 | 19832 | 143425 | 97873 |
+| P1 | 3 | 5433 | `ycsb/port_5433/2026-12-01_02-23-40` | 11440.5 | 1.183 | 92.668 | 1249422 | 144982 | 18196 | 138015 | 94240 |
+| P2 | 1 | 5433 | `ycsb/port_5433/2026-12-01_02-30-23` | 11113.6 | 1.290 | 91.754 | 1362043 | 158620 | 116627 | 94757 | 150636 |
+| P2 | 1 | 5432 | `ycsb/port_5432/2026-12-01_02-37-04` | 11154.3 | 1.189 | 92.705 | 1244256 | 150535 | 18471 | 136483 | 93672 |
+| P2 | 2 | 5433 | `ycsb/port_5433/2026-12-01_02-43-29` | 10814.4 | 1.309 | 91.740 | 1348343 | 153523 | 113610 | 94981 | 149503 |
+| P2 | 2 | 5432 | `ycsb/port_5432/2026-12-01_02-49-55` | 11553.4 | 1.170 | 92.695 | 1257417 | 144831 | 16905 | 139823 | 94143 |
+| P2 | 3 | 5433 | `ycsb/port_5433/2026-12-01_02-56-37` | 10656.8 | 1.295 | 91.751 | 1400067 | 162160 | 115178 | 101229 | 153923 |
+
+### Consolidado (médias; DiD = delta P2 menos delta A/A)
+
+| Métrica | A/A 5433 | A/A 5432 | P2 5433 | P2 5432 | P2 vs 5432 | DiD |
+|---|---|---|---|---|---|---|
+| Throughput (req/s) | 11508 | 11306 | 10862 | 11354 | -4.34% | -6.12 |
+| Latência média (ms) | 0.347 | 0.353 | 0.367 | 0.352 | +4.50% | +6.16 |
+| p95 (ms) | 1.176 | 1.177 | 1.298 | 1.180 | +10.05% | +10.09 |
+| Hit ratio (%) | 92.66 | 92.65 | 91.75 | 92.70 | -0.95 pp | -0.96 pp |
+| Reads `normal` | 1.276.510 | 1.325.708 | 1.370.151 | 1.250.837 | +9.54% | +13.25 |
+| Reads `normal` por transação | 0.369 | 0.390 | 0.420 | 0.367 | +14.47% | +19.65 |
+| Read time `normal` (ms) | 146440 | 148900 | 158100 | 147683 | +7.05% | +8.71 |
+| Escritas de backend `normal` | 20605 | 20938 | 115138 | 17688 | +550.9% | +552.5 |
+| bgwriter `buffers_clean` | 138930 | 144780 | 96989 | 138153 | -29.8% | -25.8 |
+| bgwriter `maxwritten_clean` | 1249 | 1333 | 145 | 1254 | -88.5% | -82.2 |
+| `idx_blks_read` | 96103 | 99442 | 151354 | 93908 | +61.2% | +64.5 |
+| `heap_blks_read` | 1.206.500 | 1.252.300 | 1.244.700 | 1.183.000 | +5.2% | +8.9 |
+| CPU user (%) | 28.95 | 29.93 | 28.04 | 29.00 | -3.3% | -0.06 |
+
+- **Parâmetros**: coletados em cada rodada; entre as portas só diferem as GUCs da política. Zero `PANIC`/`FATAL`/`TRAP`/leak nos logs do dia.
+- **Ruído**: `σ_AA` de reads `normal` = 2,28% (limiar de aceite sobe de -5% para cerca de -6,8%). A A/A mostrou -3,71% em reads `normal` sem mudança de política (não investigado) e a própria base variou entre fases. Como o teste tem duração fixa, reads por transação foi calculado como métrica auxiliar. O acerto é a métrica mais estável.
+- **Decisão: Descartado** (Seção 7.3: reads `normal` > -2% e acerto < +0,4 pp). Sem ajuste fino. YCSB-A, TPC-C, TPC-H, pgbench e ablações não foram executados.
+- **Sinal prévio (não é benchmark)**: sanidade do PG-Dev, só leitura, zipf 1.01, 32 MB: `ebres_sweep` +8,4% de leituras.
+- **Achado por leitura de código (efeito não medido isoladamente)**: em `EbresGetVictim` (`freelist.c`), o maior `score` é despejado e `score *= ebres_dirty_penalty` para páginas sujas; com 2.0, páginas sujas são **preferidas** como vítimas, o oposto do custo assimétrico do EBRES. O código segue o pseudocódigo do plano (§3.4). É consistente com o aumento das escritas síncronas, mas não explica a piora no teste só de leitura, logo deve haver outra causa.
+- **Próximos passos sugeridos**: (1) Pesquisador revisar o sinal da penalidade; (2) isolar com `ebres_dirty_penalty=1` (SIGHUP, sem recompilar); (3) investigar a alta de leituras de índice e o caso só de leitura; (4) a ablação `ebres_sample_size=1` fica confundida porque o bgwriter quase para; (5) comparar leituras por transação em testes de duração fixa.

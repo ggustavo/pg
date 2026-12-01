@@ -139,30 +139,51 @@ else
 fi
 mkdir -p "$RESULTS_DIR"
 
+# Record CPU usage during the run (vmstat every 5 s) to rule out CPU saturation as a confounder
+VMSTAT_LOG="$RESULTS_DIR/vmstat.log"
+vmstat 5 > "$VMSTAT_LOG" 2>&1 &
+VMSTAT_PID=$!
+trap 'kill "$VMSTAT_PID" 2>/dev/null || true' EXIT
+
 # Run Benchbase test
 echo "Results will be saved in: benchbase-postgres/$RESULTS_DIR/"
 LANG=en_US.UTF-8 java -Duser.language=en -Duser.country=US -jar benchbase.jar -b "$WORKLOAD" -c "config/postgres/run_${WORKLOAD}_config.xml" --execute=true -d "$RESULTS_DIR"
 
-# Collect shared I/O statistics (not collected natively by Benchbase) and
+kill "$VMSTAT_PID" 2>/dev/null || true
+trap - EXIT
+
+# Collect shared statistics (not collected natively by Benchbase) and
 # inject them into the *.metrics.json produced by this run.
 echo ""
-echo "=== Collecting pg_stat_io, pg_stat_checkpointer and pg_stat_wal ==="
+echo "=== Collecting pg_stat_io/checkpointer/wal/bgwriter/database, server settings, statio per table/index ==="
 STATS_FILE="$RESULTS_DIR/pg_shared_stats.json"
+STATIO_FILE="$RESULTS_DIR/pg_statio_stats.json"
 PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d postgres -X -At -v ON_ERROR_STOP=1 -c "
 SELECT json_build_object(
   'pg_stat_io',           (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_io t),
   'pg_stat_checkpointer', (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_checkpointer t),
-  'pg_stat_wal',          (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_wal t)
+  'pg_stat_wal',          (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_wal t),
+  'psql_pg_stat_bgwriter',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_bgwriter t),
+  'psql_pg_stat_database',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_database t WHERE t.datname = '$WORKLOAD'),
+  'psql_server_settings',      (SELECT COALESCE(json_object_agg(name, setting), '{}'::json) FROM pg_settings WHERE name IN ('buffer_replacement_policy','ebres_sample_size','ebres_alpha','ebres_history_factor','ebres_dirty_penalty','shared_buffers','work_mem','io_method','effective_io_concurrency','io_combine_limit','debug_io_direct','track_io_timing','track_wal_io_timing'))
 );" > "$STATS_FILE"
 
-python3 - "$RESULTS_DIR" "$STATS_FILE" <<'PYEOF'
+PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d "$WORKLOAD" -X -At -v ON_ERROR_STOP=1 -c "
+SELECT json_build_object(
+  'psql_pg_statio_user_tables',  (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_statio_user_tables t),
+  'psql_pg_statio_user_indexes', (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_statio_user_indexes t)
+);" > "$STATIO_FILE"
+
+python3 -I - "$RESULTS_DIR" "$STATS_FILE" "$STATIO_FILE" <<'PYEOF'
 import glob, json, os, sys
-results_dir, stats_file = sys.argv[1], sys.argv[2]
-with open(stats_file) as f:
-    stats = json.load(f)
+results_dir, stats_files = sys.argv[1], sys.argv[2:]
+stats = {}
+for sf in stats_files:
+    with open(sf) as f:
+        stats.update(json.load(f))
 files = sorted(glob.glob(os.path.join(results_dir, "*.metrics.json")), key=os.path.getmtime)
 if not files:
-    print("Warning: no *.metrics.json found in", results_dir, "- stats kept in", stats_file)
+    print("Warning: no *.metrics.json found in", results_dir, "- stats kept in", stats_files)
     sys.exit(0)
 target = files[-1]
 with open(target) as f:
@@ -170,8 +191,9 @@ with open(target) as f:
 data.update(stats)
 with open(target, "w") as f:
     json.dump(data, f, indent=2)
-print("Injected pg_stat_io (%d rows), pg_stat_checkpointer, pg_stat_wal into %s"
+print("Injected pg_stat_io (%d rows), checkpointer, wal, bgwriter, database, statio tables/indexes, server_settings into %s"
       % (len(stats.get("pg_stat_io", [])), target))
+print("Active settings:", json.dumps(stats.get("psql_server_settings", {}), sort_keys=True))
 PYEOF
 
 echo ""
