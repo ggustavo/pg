@@ -15,7 +15,7 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | Versões compiladas | nenhuma; compilar de novo a partir das branches `exp/*` |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados carregados nas duas portas | TPC-H SF=1; YCSB e TPC-C, com `<workload>_clean` |
-| Próximo passo | Criar a referência e refazer os experimentos, só quando o usuário pedir |
+| Próximo passo | Medir a base nos três workloads; depois, proposta nova do Pesquisador |
 
 ## Versões nomeadas
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -35,7 +35,9 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 - **Ainda não existe.** Será criada com a base `f8d8ce3e23` na divisão de CPU atual. Depois de criada, base e A/A não rodam de novo sem autorização do usuário.
 - Triagem: 1 rodada da versão nova; descarte imediato se estourar um limite com folga (limites a definir pela variação da nova referência); senão, mais 2 rodadas e decisão pela média das 3. Vazão e p95 da primeira rodada servem só para descartar.
 
-## Experimentos a refazer
+## Experimentos anteriores (não refazer)
+O usuário abandonou esta lista em 01/12; o Pesquisador trará uma proposta nova. As branches ficam só como registro.
+
 | Código | Ideia | Carga | Branch | Commit |
 |---|---|---|---|---|
 | `EXP-01-OPT1A` | Lista de páginas expulsas com bônus de uso | TPC-H | `exp/opt1a-ghost-list` | `ff4ef465a6` |
@@ -46,7 +48,7 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | `EXP-06-EBRES-CLEANFIRST` | `EXP-05` mais preferência por página limpa | YCSB-B | `exp/ebres-cleanfirst` | `4f2e83a6b0` |
 | `EXP-07-EBRES-PREDWRITEBACK` | Limpador em segundo plano guiado pela predição de vítima | YCSB-B | `exp/ebres-predwb` | `3b6f11396f` |
 
-Os parâmetros de cada abordagem estão nos planos. `EXP-08-PBM-PORT` (linha de base PBM, fora da linhagem) ainda não foi executado.
+Planos e ideias antigos (incluindo o `EXP-08-PBM-PORT`) estão suspensos.
 
 ## Armadilhas operacionais
 - Em `PG19_BASE` (dados dentro de `tmp_install`), nunca usar `2_compile.sh ... --clean`, `make clean/distclean` na raiz nem `make check`: apagam `tmp_install`, inclusive os dados.
@@ -55,10 +57,8 @@ Os parâmetros de cada abordagem estão nos planos. `EXP-08-PBM-PORT` (linha de 
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
 
 ## Pendências
-- Criar a referência e refazer os experimentos (4 vCPUs), quando o usuário pedir.
+- Referência da base em medição (pedido do usuário em 01/12): YCSB-B 1+5 rodadas, TPC-C 1+3, TPC-H 1+3; a primeira de cada é aquecimento.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
-- Citações clássicas do plano `EXP-04` foram feitas de memória; conferir antes do artigo.
-- `EXP-08-PBM-PORT`: plano em `Shared/research/plans/EXP-08-PBM-PORT.md`; pesquisa de base em `Shared/research/pbm/REPORT.md`.
 
 ## Onde está cada coisa
 | Conteúdo | Local |
