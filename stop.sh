@@ -11,7 +11,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib_targets.sh"
-if [ "$1" = "5433" ] && ! new_server_running; then
+if [ "$1" = "5433" ] && [ -z "$(running_version)" ]; then
     echo "Postgres on port 5433 is not running."
     exit 0
 fi
@@ -25,20 +25,17 @@ if [ ! -d "$BIN_DIR" ]; then
     exit 1
 fi
 
-if [ "$PORT" = "5433" ]; then
-    RUNNING="$(running_version)"
-    if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
-        echo "Port 5433 is running '$RUNNING', not '$LABEL'. Nothing stopped (use ./stop.sh 5433)."
-        exit 0
-    fi
+require_free_lock
+RUNNING="$(running_target)"
+if [ -z "$RUNNING" ]; then
+    echo "Postgres ($LABEL) is not running."
+    exit 0
+fi
+if [ "$RUNNING" != "$LABEL" ] && [ "$RUNNING" != "unknown" ]; then
+    echo "'$RUNNING' is running, not '$LABEL'. Nothing stopped."
+    exit 0
 fi
 
-# 2. Stop Postgres if it is running
-if "$BIN_DIR/pg_ctl" status -D "$DATA_DIR" >/dev/null 2>&1; then
-    echo "Stopping Postgres server..."
-    "$BIN_DIR/pg_ctl" -D "$DATA_DIR" stop -m fast
-    if [ "$PORT" = "5433" ]; then rm -f "$RUNNING_FILE"; fi
-    echo "Postgres stopped successfully!"
-else
-    echo "Postgres ($LABEL) is not running."
-fi
+# 2. Stop Postgres
+stop_server
+echo "Postgres stopped successfully!"

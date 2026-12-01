@@ -10,11 +10,13 @@ The results are visualized in an interactive, side-by-side dashboard that analyz
 
 | Path | Content |
 |---|---|
-| `PG19_BASE/` | Untouched PostgreSQL 19 (`REL_19_STABLE`) baseline, port `5432`, data in `PG19_BASE/tmp_install/data` |
+| `PG19_BASE/` | Untouched PostgreSQL 19 (`REL_19_STABLE`) baseline, port `5432` |
 | `PG19_NEW/` | Source workshop only: whatever is checked out here is what the next version is built from |
 | `versions/<name>_YYYY_MM_DD_HH_MM/` | Frozen version: binaries, `version.conf` (runtime parameters) and `version.json` (commit, branch, date) |
-| `data_new/` | Single database cluster for port `5433`, shared by all versions (they must keep the on-disk format) |
-| `benchbase-postgres/results/<workload>/<base or version>/<run date>/` | Results of each run |
+| `data/` | The only database cluster, used by base and versions. Disposable: recreated from a frozen package before every round |
+| `snapshots/` | Frozen data packages, one per workload (`data_<workload>_scale_factor_<x>.tar.zst` + `.sha256`, `.json`, `.load.log`) |
+| `benchbase-postgres/results/<workload>/<base or version>/<run date>/` | Results of each round, including its `server.log` |
+| `benchbase-postgres/results_batteries/<date>_<target>/` | Battery rounds list, logs, `summary.md` and `rounds_metrics.csv` |
 
 The timestamp in a version name is its build time (server clock, UTC). Switching versions needs no branch change: just start the one you want. Only one version can run on port `5433` at a time.
 
@@ -34,7 +36,7 @@ Ensure you have the following installed depending on your operating system:
 1. **PostgreSQL Compilation Dependencies**:
    ```bash
    sudo apt update
-   sudo apt install build-essential libreadline-dev zlib1g-dev bison flex git python3 git-lfs
+   sudo apt install build-essential libreadline-dev zlib1g-dev bison flex git python3 git-lfs zstd
    ```
 2. **Java JDK** and **Apache Maven**:
    ```bash
@@ -61,7 +63,7 @@ Run the clone script to pull the PostgreSQL source code and CMU Benchbase:
 ```
 Every version is a full clean build. The parameters in `benchmark_pg_new.conf` are copied into the version at build time; to test other parameters, edit that file and build a new version. Uncommitted source changes are allowed but flagged and saved with the version.
 
-*Warning:* `./2_compile.sh base --clean` deletes the baseline database.
+`./2_compile.sh base --clean` rebuilds the baseline from scratch; do it only when asked, as it changes the reference binaries.
 
 ### Step 3: Build Benchbase
 To build CMU Benchbase:
@@ -82,45 +84,54 @@ To build CMU Benchbase:
 
 ---
 
-## ⚙️ Database Server Management
+## 🧊 Frozen Data Packages
 
-Unified shell scripts manage database start and stop actions. The scripts automatically initialize the data cluster, configure default parameters, and set the password for the default `postgres` user.
+All targets (base and versions) start every round from the same bytes. Approaches must therefore keep the on-disk format.
 
-A `<target>` is `base` (or `5432`), a version name, or `5433` (the version running, else the last one started, else the newest).
-
+### 1. Create the packages (only once)
 ```bash
-./start.sh base
-./start.sh harx_2026_12_01_14_30
-./stop.sh 5433
-./status.sh 5433
+./3_create_snapshot.sh all      # or: ycsb | tpcc | tpch
 ```
+For each workload, with the baseline binaries: new empty cluster, BenchBase load, `VACUUM (FREEZE, ANALYZE)` of all databases, `CHECKPOINT`, clean shutdown, `tar` + `zstd` of the whole data directory (data and WAL; the server log is moved to `.load.log`), SHA-256 and read-only permissions.
+
+The scale factor comes from `benchbase-postgres/config/postgres/sample_<workload>_config.xml` and is part of the package name. An existing package is never overwritten; to create it again, delete its files on purpose. A new package means a new reference: old results are no longer comparable.
+
+### 2. What happens before every round
+Stop the server, delete `data/` (data, WAL and log), verify the checksum, extract the package, `sync`, start the target and reset statistics. After the round the server is stopped and `server.log` is saved with the results.
 
 ---
 
-## 🚀 Data Loading and Running Benchmarks
+## 🚀 Running Benchmarks
 
-### 1. Load Schemas and Data
-Ensure the target database is running, then load the test datasets by specifying both the workload and the port (both arguments are mandatory):
+### Full battery (preferred)
 ```bash
-# Load TPC-C data on the Base database (Port 5432)
-./3_benchbase_loader.sh tpcc 5432
-
-# Load TPC-H data on the New database (Port 5433)
-./3_benchbase_loader.sh tpch 5433
-
-# Load ALL workloads (tpcc, tpch, ycsb) on the Base database (Port 5432)
-./3_benchbase_loader.sh all 5432
+./5_battery.sh base                                   # 1 warm-up + 5 valid rounds of ycsb, tpcc and tpch
+./5_battery.sh harx_2026_12_01_14_30 --rounds 3 ycsb  # custom rounds and workloads
 ```
+Warm-up rounds are discarded. The battery holds the lock from start to end, stops at the first failure and writes mean, standard deviation and coefficient of variation to `summary.md`.
 
-Loading uses the port; for `5433`, start the wanted version first (the data is shared by all versions).
-
-### 2. Run a Benchmark Test
+### Single round
 ```bash
 ./4_benchbase_test.sh tpcc base
 ./4_benchbase_test.sh tpcc harx_2026_12_01_14_30
 ./4_benchbase_test.sh tpcc harx_2026_12_01_14_30 --smoke   # saved in results_smoke/, not shown in the dashboard
 ```
-*Supported workloads:* `tpcc`, `tpch`, `ycsb`. The script stops, starts and switches the version as needed.
+A round fails if the server log shows `PANIC`, a failed assertion or a process killed by a signal.
+
+---
+
+## ⚙️ Database Server Management (manual use)
+
+A `<target>` is `base` (or `5432`), a version name, or `5433` (the version running, else the last one started, else the newest). Only one server runs at a time, because there is one data directory. `start.sh` and `stop.sh` refuse to act while a build or benchmark holds the lock.
+
+```bash
+./restore_data.sh ycsb      # recreate data/ from the ycsb package
+./start.sh base
+./status.sh 5432
+./stop.sh base
+```
+
+PostgreSQL is pinned to CPUs 0,1 and BenchBase to CPUs 2,3 (`lib_targets.sh`).
 
 ---
 

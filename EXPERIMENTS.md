@@ -14,26 +14,28 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | Resultados válidos | nenhum ainda |
 | Versões compiladas | nenhuma; compilar de novo a partir das branches `exp/*` |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
-| Dados carregados nas duas portas | TPC-H SF=1; YCSB e TPC-C, com `<workload>_clean` |
+| Dados de teste | Pacotes congelados em `snapshots/` (a gerar uma única vez pelo Bench-Ops) |
 | Próximo passo | Medir a base nos três workloads; depois, proposta nova do Pesquisador |
 
 ## Versões nomeadas
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
 - Cada versão congela binários, commit e parâmetros (`benchmark_pg_new.conf`). Parâmetro diferente = nova versão.
-- Ligar e testar: `./start.sh <versao>`, `./4_benchbase_test.sh <carga> <base|versao> [--smoke]`. Não é preciso trocar de branch.
-- Um banco só para a `5433` (`data_new/`): abordagens não podem mudar o formato dos dados em disco.
+- Medir: `./5_battery.sh <base|versao>` (bateria) ou `./4_benchbase_test.sh <carga> <base|versao> [--smoke]` (uma rodada).
+- Base e versões usam os mesmos pacotes de dados: abordagens não podem mudar o formato em disco.
 
 ## Protocolo de medição
-- Comum às duas portas (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
-- Divisão de CPU (VPS com 4 vCPUs desde 01/12): PostgreSQL nos cores 0 e 1; BenchBase nos cores 2 e 3, junto com os agentes. Os scripts aplicam com `taskset` (`lib_targets.sh`) e cada rodada grava `cpu_affinity.txt`. Agentes ficam nos cores 2 e 3 por `/etc/systemd/system/openbot.service.d/cpu-affinity.conf`.
-- Sempre uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock`.
-- Cargas de escrita: restaurar `<workload>_clean` com `STRATEGY FILE_COPY` antes de cada rodada.
-- YCSB-B: `scalefactor=1000`, Zipf 0,99, pesos `95,0,0,5,0,0`, 4 terminais, aquecimento 60 s, medição 300 s. TPC-C: 10 armazéns. Os XML ficam em `benchbase-postgres/config/postgres/`, fora do Git.
-- YCSB-B de comparação: XML com assinatura `f38f4063` (MD5, 8 primeiros caracteres, sem comentários, sem espaços e com `localhost:PORT`); `work_mem=4MB`, `effective_io_concurrency=16`, `io_combine_limit=16`. Só mudam os parâmetros da própria abordagem.
+- Responsável pelos experimentos e scripts: Bench-Ops.
+- Dados: um pacote por carga (`data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`), gerado uma única vez com a base (`./3_create_snapshot.sh all`): cluster novo, carga, `VACUUM (FREEZE, ANALYZE)`, `CHECKPOINT`, desligamento limpo, `tar`+`zstd`, SHA-256, somente leitura. Nunca apagar nem recriar sem pedido do usuário.
+- Antes de cada rodada (automático): desligar, apagar `data/` inteira, conferir o SHA-256, descompactar, `sync`, ligar e zerar estatísticas. Depois: desligar e guardar o `server.log` no resultado.
+- Comum a todos os alvos (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
+- CPU (4 vCPUs): PostgreSQL nos cores 0 e 1; BenchBase nos cores 2 e 3, junto com os agentes (`lib_targets.sh` e `/etc/systemd/system/openbot.service.d/cpu-affinity.conf`). Cada rodada grava `cpu_affinity.txt`.
+- Uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock` (a bateria segura a trava do começo ao fim).
+- YCSB-B: `scalefactor=1000`, Zipf 0,99, pesos `95,0,0,5,0,0`, 4 terminais, aquecimento 60 s, medição 300 s. TPC-C: 10 armazéns, 4 terminais, 60 s + 300 s. TPC-H: SF 1, 22 consultas em série. XML em `benchbase-postgres/config/postgres/sample_*`, fora do Git.
+- Comparabilidade: o `summary.md` da bateria confere commit, pacote, assinatura do XML, CPUs e parâmetros. Só mudam os parâmetros da própria abordagem.
 
-## Referência YCSB-B
-- **Ainda não existe.** Será criada com a base `f8d8ce3e23` na divisão de CPU atual. Depois de criada, base e A/A não rodam de novo sem autorização do usuário.
-- Triagem: 1 rodada da versão nova; descarte imediato se estourar um limite com folga (limites a definir pela variação da nova referência); senão, mais 2 rodadas e decisão pela média das 3. Vazão e p95 da primeira rodada servem só para descartar.
+## Referência da base
+- **Ainda não existe.** Bateria pedida pelo usuário em 01/12: base, 1 aquecimento (descartado) + 5 rodadas válidas em YCSB-B, TPC-C e TPC-H (`./5_battery.sh base`). Depois, base não roda de novo sem autorização dele.
+- Triagem de versões: 1 rodada; descarte imediato se estourar um limite com folga (limites a definir pela variação da referência); senão, mais 2 rodadas e decisão pela média das 3.
 
 ## Experimentos anteriores (não refazer)
 O usuário abandonou esta lista em 01/12; o Pesquisador trará uma proposta nova. As branches ficam só como registro.
@@ -51,13 +53,14 @@ O usuário abandonou esta lista em 01/12; o Pesquisador trará uma proposta nova
 Planos e ideias antigos (incluindo o `EXP-08-PBM-PORT`) estão suspensos.
 
 ## Armadilhas operacionais
-- Em `PG19_BASE` (dados dentro de `tmp_install`), nunca usar `2_compile.sh ... --clean`, `make clean/distclean` na raiz nem `make check`: apagam `tmp_install`, inclusive os dados.
+- Em `PG19_BASE`, não usar `make clean/distclean` nem `make check` na raiz: apagam os binários de referência (`tmp_install`).
 - Versões são sempre build limpo. `make check` e builds manuais em `PG19_NEW` não afetam versões já compiladas.
 - `benchmark_pg_new.conf` só pode conter GUCs existentes no código que será compilado.
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
+- `data/` é descartável: qualquer alteração manual some na próxima rodada.
 
 ## Pendências
-- Referência da base em medição (pedido do usuário em 01/12): YCSB-B 1+5 rodadas, TPC-C 1+3, TPC-H 1+3; a primeira de cada é aquecimento.
+- Gerar os pacotes e rodar a bateria da base (Bench-Ops).
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 
 ## Onde está cada coisa
@@ -67,4 +70,6 @@ Planos e ideias antigos (incluindo o `EXP-08-PBM-PORT`) estão suspensos.
 | Resumos de artigos | `Shared/research/summaries/` |
 | PDFs | `biblioteca/artigos/` do Pesquisador ou `Shared/research/papers/` |
 | Resultados brutos | `benchbase-postgres/results/<carga>/<base ou versao>/` |
+| Resumo de cada bateria | `benchbase-postgres/results_batteries/<data>_<alvo>/summary.md` |
+| Pacotes de dados | `snapshots/` |
 | Código | `ggustavo/postgres`, branches `exp/*` |

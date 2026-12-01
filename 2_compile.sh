@@ -41,7 +41,7 @@ else
     fi
     if [ -d "$POSTGRES_DIR/tmp_install/data" ]; then
         echo "Error: $POSTGRES_DIR/tmp_install/data still exists and a clean build would delete it."
-        echo "Move it first: mv PG19_NEW/tmp_install/data data_new"
+        echo "Test data lives in data/ and snapshots/; check and remove that old folder first."
         exit 1
     fi
 fi

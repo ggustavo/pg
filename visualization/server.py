@@ -412,8 +412,9 @@ def running_version():
     if is_db_running(5433) != "running":
         return None
     try:
-        with open(os.path.join(project_root, "data_new", ".running_version"), 'r') as f:
-            return f.read().strip() or None
+        with open(os.path.join(project_root, "data", ".running_target"), 'r') as f:
+            name = f.read().strip()
+        return name if name and name != "base" else None
     except OSError:
         return None
 
@@ -631,9 +632,8 @@ def run_command_api():
         if action == "run_bench":
             cmd = ["./4_benchbase_test.sh", workload, target]
         else:
-            if target != "base" and running_version() != target:
-                return jsonify({"error": f"Inicie a versão {target} antes de carregar dados"}), 400
-            cmd = ["./3_benchbase_loader.sh", workload, "5432" if target == "base" else "5433"]
+            # Pacotes congelados são gerados uma única vez e servem para todos os alvos
+            cmd = ["./3_create_snapshot.sh", workload]
     else:
         return jsonify({"error": "Unknown action"}), 400
         

@@ -24,22 +24,16 @@ resolve_target "$PORT"
 
 echo "=== Checking Status for $LABEL (Port $PORT) ==="
 
-if [ ! -d "$BIN_DIR" ] || [ ! -d "$DATA_DIR" ]; then
-    echo "Status: OFFLINE (Not initialized/compiled)"
+if [ ! -d "$BIN_DIR" ]; then
+    echo "Status: OFFLINE (Not compiled)"
     exit 0
 fi
 
-if [ "$PORT" = "5433" ]; then
-    RUNNING="$(running_version)"
-    if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
-        echo "Status: OFFLINE (port 5433 is running '$RUNNING')"
-        exit 0
-    fi
-fi
-
-# Check if Postgres is running using pg_ctl status (reads PID file, zero database connection load)
-if "$BIN_DIR/pg_ctl" status -D "$DATA_DIR" >/dev/null 2>&1; then
+# Check which target is using the data directory (reads PID file, zero database connection load)
+RUNNING="$(running_target)"
+if [ "$RUNNING" = "$LABEL" ]; then
     echo "Status: ONLINE"
+    if [ -f "$DATA_DIR/.snapshot" ]; then echo "Data package: $(cat "$DATA_DIR/.snapshot")"; fi
     echo ""
     echo "Databases List and Sizes:"
     
@@ -50,6 +44,8 @@ if "$BIN_DIR/pg_ctl" status -D "$DATA_DIR" >/dev/null 2>&1; then
     else
         echo "  (Could not connect to query database sizes - database might be starting up or rejecting connections)"
     fi
+elif [ -n "$RUNNING" ]; then
+    echo "Status: OFFLINE ('$RUNNING' is running)"
 else
     echo "Status: OFFLINE"
 fi

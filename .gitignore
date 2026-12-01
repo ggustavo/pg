@@ -3,7 +3,8 @@ benchbase/
 PG19_BASE/
 PG19_NEW/
 versions/
-data_new/
+data/
+snapshots/
 benchbase-postgres/
 visualization/venv/
 __pycache__/

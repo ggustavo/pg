@@ -24,21 +24,19 @@ if [ ! -d "$POSTGRES_BIN_DIR" ]; then
     exit 1
 fi
 
-# Only one version at a time can use the 5433 data directory
-if [ "$PORT" = "5433" ]; then
-    RUNNING="$(running_version)"
-    if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
-        echo "Error: Port 5433 is running version '$RUNNING'. Stop it first (./stop.sh 5433)."
-        exit 1
-    fi
+# Only one server at a time can use the data directory
+require_free_lock
+RUNNING="$(running_target)"
+if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
+    echo "Error: '$RUNNING' is already running. Stop it first."
+    exit 1
 fi
 
-# 2. Initialize database cluster if not already done
-SET_PASSWORD=false
-if [ ! -d "$POSTGRES_DATA_DIR" ]; then
-    echo "Initializing database cluster in $POSTGRES_DATA_DIR..."
-    "$POSTGRES_BIN_DIR/initdb" -U postgres -D "$POSTGRES_DATA_DIR"
-    SET_PASSWORD=true
+# 2. The data directory comes from a frozen package (or from 3_create_snapshot.sh)
+if [ ! -f "$POSTGRES_DATA_DIR/PG_VERSION" ]; then
+    echo "Error: No data directory at $POSTGRES_DATA_DIR."
+    echo "Restore a frozen package first: ./restore_data.sh <ycsb|tpcc|tpch>"
+    exit 1
 fi
 
 # 3. Start Postgres if it's not running
@@ -80,18 +78,13 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
     echo "Starting Postgres server (CPUs $PG_CPUS)..."
     # 9>&-: the server must not inherit the benchmark lock held by the caller
     taskset -c "$PG_CPUS" "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "$PG_OPTS" -l "$POSTGRES_DATA_DIR/server.log" -w start 9>&-
+    echo "$LABEL" > "$RUNNING_FILE"
     if [ "$PORT" = "5433" ]; then
-        echo "$LABEL" > "$RUNNING_FILE"
         echo "$LABEL" > "$ACTIVE_FILE"
     fi
     # Wait for the server to accept connections
     sleep 3
     echo "Postgres started successfully!"
-
-    if [ "$SET_PASSWORD" = true ]; then
-        echo "Configuring password for default 'postgres' user..."
-        "$POSTGRES_BIN_DIR/psql" -U postgres -p "$PORT" -d postgres -c "ALTER USER postgres PASSWORD 'postgres';"
-    fi
 else
     echo "Postgres ($LABEL) is already running."
 fi
