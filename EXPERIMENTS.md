@@ -70,4 +70,4 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | Resultados brutos | `benchbase-postgres/results/<carga>/<base ou versao>/` |
 | Resumo de cada bateria | `benchbase-postgres/results_batteries/<data>_<alvo>/summary.md` |
 | Pacotes de dados | `snapshots/` |
-| Código | `ggustavo/postgres`, branches `exp/*` |
+| Código | `ggustavo/postgres` |
