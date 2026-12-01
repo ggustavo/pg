@@ -12,7 +12,7 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 |---|---|
 | Base de comparação | `PG19_BASE`, commit `f8d8ce3e23` |
 | Resultados válidos | só a referência da base (15 rodadas, 01/12), em "Referência da base" |
-| Versões compiladas | nenhuma; compilar de novo a partir das branches `exp/*` |
+| Versões compiladas | nenhuma |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados de teste | 3 pacotes congelados em `snapshots/`, gerados em 01/12 (não recriar sem pedido do usuário) |
 | Próximo passo | Proposta nova do Pesquisador; depois, versão nova contra a referência da base |
@@ -49,21 +49,6 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 - YCSB e TPC-C usam `TRANSACTION_SERIALIZABLE`: o TPC-C tem centenas de milhares de erros de serialização por rodada (informado pelo Bench-Ops, não conferido por mim). Vale a mesma configuração para base e versões; decisão sobre mantê-la fica com o usuário.
 - A geração do pacote do TPC-H levou 91 min (carga lenta, causa não verificada); o usuário decidiu não corrigir, pois o pacote é gerado uma única vez.
 - Triagem de versões: 1 rodada; descarte imediato se estourar um limite com folga (limites a definir pela variação da referência); senão, mais 2 rodadas e decisão pela média das 3.
-
-## Experimentos anteriores (não refazer)
-O usuário abandonou esta lista em 01/12; o Pesquisador trará uma proposta nova. As branches ficam só como registro.
-
-| Código | Ideia | Carga | Branch | Commit |
-|---|---|---|---|---|
-| `EXP-01-OPT1A` | Lista de páginas expulsas com bônus de uso | TPC-H | `exp/opt1a-ghost-list` | `ff4ef465a6` |
-| `EXP-02-PROB-CLOCK` | Admissão probatória, prioridade a índices, contador de uso maior | TPC-H | `exp/prob-clock-admission` | `1c396008c9` |
-| `EXP-03-INDEX-AIO-PREFETCH` | Pré-leitura assíncrona em varredura de índice (engenharia, fora do artigo) | TPC-H | `exp/index-aio-prefetch` | `29253e7750` |
-| `EXP-04-EBRES-SWEEP` | Escolha em janela do CLOCK com previsão de reuso | YCSB-B | `exp/ebres-sweep` | `412db4cb98` |
-| `EXP-05-EBRES-HORIZON` | Expulsa primeiro páginas sem evidência de reuso | YCSB-B | `exp/ebres-horizon` | `a52b64bf03` |
-| `EXP-06-EBRES-CLEANFIRST` | `EXP-05` mais preferência por página limpa | YCSB-B | `exp/ebres-cleanfirst` | `4f2e83a6b0` |
-| `EXP-07-EBRES-PREDWRITEBACK` | Limpador em segundo plano guiado pela predição de vítima | YCSB-B | `exp/ebres-predwb` | `3b6f11396f` |
-
-Planos e ideias antigos (incluindo o `EXP-08-PBM-PORT`) estão suspensos.
 
 ## Armadilhas operacionais
 - Em `PG19_BASE`, não usar `make clean/distclean` nem `make check` na raiz: apagam os binários de referência (`tmp_install`).
