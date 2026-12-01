@@ -278,3 +278,66 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 - **Decisão: Descartado** (Seção 8): p95 +8,65% (> +5%) e vazão −6,05% (< −3%, dentro do ruído). Escritas de backend +262% também reprovam o aceite (≤ +20%). Passaram no aceite: hit +0,82 pp (≥ +0,50), reads/tx −12,4% (≤ −5%) e `idx_blks_read` −40,2%. Campeão inalterado: base.
 - **A1**: `ebres_sweep` com `dirty_penalty=1` continua pior que o CLOCK em hit (−0,72 pp) e reads/tx (+6,9%); pelo critério do plano (Seção 7), isso confirma D2.
 - **Limites**: `pg_stat_io` e `pg_stat_database` incluem o aquecimento, e a leitura por transação usa só as transações medidas (aproximada). Causa das escritas síncronas e do p95 não investigada. Não executados: A2–A5, YCSB-A, TPC-C, TPC-H em benchmark, custo de CPU e testes TAP.
+
+---
+
+## Diagnóstico EXP-06-EBRES-CLEANFIRST (preferência por página limpa na janela de evicção — YCSB-B, Direct I/O)
+
+- **Plano**: `research/plans/EXP-06-EBRES-CLEANFIRST.md`. **Branch**: `exp/ebres-cleanfirst`, commit `4f2e83a6b0` sobre `a52b64bf03`, sem merge.
+- **Versões**: `ebrescf_2026_12_01_08_24` (`ebres_dirty_defer_limit=4`) e `ebrescf0_2026_12_01_08_26` (mesmo commit, limite 0 = comportamento do `EXP-05`); demais GUCs iguais ao `EXP-05`. A/A: `aa_calib_2026_12_01_04_54`.
+- **Corretude (PG-Dev)**: 0 warnings; `make check` 243/243 (também com 2 MB), isolation 141/141, `pg_buffercache`, `pg_prewarm` e `amcheck` com limite 0 e 4; replay determinístico idêntico entre `ebreshz` e `ebrescf0`; estresse tpcb (1 MB, 8 clientes, 5 min, limite 64) com 402.820 transações e sem erro; janelas sujas sem travar; `pg_amcheck` no `ycsb` (build com asserts); TPC-H Q1–Q22 idênticas à base; `ycsb_clean` inalterado. Não verificado: TAP e suítes com `clock`/`sweep` neste commit. Evidências em `research/evidence/EXP-06-EBRES-CLEANFIRST/`.
+- **Execução (Bench-Ops)**: 12 rodadas sequenciais em 3 blocos alternados, base compartilhada; mesma carga YCSB-B do `EXP-05`.
+
+| Rodada | Alvo | Pasta (`results/`) | Req/s | p95 (ms) | Hit % | Reads normal | Reads/tx | Escritas backend | Write time ms | bgwriter clean | maxwritten | Checkpointer | idx_blks_read | heap_blks_read |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | base | `ycsb/base/2026-12-01_08-59-58` | 13324 | 1.110 | 92.553 | 1506274 | 0.377 | 31989 | 3512 | 157894 | 1504 | 319 | 112284 | 1420076 |
+| 2 | aa_calib | `ycsb/aa_calib_2026_12_01_04_54/2026-12-01_09-06-22` | 11298 | 1.195 | 92.653 | 1285597 | 0.378 | 19225 | 2284 | 141025 | 1248 | 281 | 96549 | 1215137 |
+| 3 | ebrescf | `ycsb/ebrescf_2026_12_01_08_24/2026-12-01_09-12-51` | 11170 | 1.229 | 93.506 | 1078800 | 0.322 | 55991 | 7427 | 130403 | 887 | 72 | 57490 | 1047423 |
+| 4 | ebrescf0 | `ycsb/ebrescf0_2026_12_01_08_26/2026-12-01_09-19-22` | 10960 | 1.301 | 93.482 | 1071373 | 0.326 | 77834 | 10267 | 115681 | 341 | 49 | 57575 | 1039928 |
+| 5 | ebrescf | `ycsb/ebrescf_2026_12_01_08_24/2026-12-01_09-25-49` | 11456 | 1.254 | 93.470 | 1114463 | 0.324 | 57910 | 7916 | 133505 | 885 | 79 | 59227 | 1081332 |
+| 6 | ebrescf0 | `ycsb/ebrescf0_2026_12_01_08_26/2026-12-01_09-32-34` | 10684 | 1.284 | 93.454 | 1102719 | 0.343 | 79141 | 9860 | 118990 | 417 | 49 | 59740 | 1069054 |
+| 7 | base | `ycsb/base/2026-12-01_09-39-18` | 11756 | 1.178 | 92.627 | 1357241 | 0.385 | 24832 | 2700 | 145028 | 1272 | 270 | 101581 | 1281750 |
+| 8 | aa_calib | `ycsb/aa_calib_2026_12_01_04_54/2026-12-01_09-45-45` | 11094 | 1.168 | 92.645 | 1298058 | 0.389 | 20682 | 2251 | 142202 | 1267 | 249 | 97136 | 1226977 |
+| 9 | aa_calib | `ycsb/aa_calib_2026_12_01_04_54/2026-12-01_09-52-31` | 11329 | 1.184 | 92.662 | 1313519 | 0.386 | 22757 | 2442 | 141525 | 1248 | 263 | 98671 | 1240804 |
+| 10 | base | `ycsb/base/2026-12-01_09-58-56` | 11025 | 1.214 | 92.706 | 1208562 | 0.365 | 16695 | 1749 | 134548 | 1170 | 316 | 90725 | 1143939 |
+| 11 | ebrescf0 | `ycsb/ebrescf0_2026_12_01_08_26/2026-12-01_10-05-24` | 11314 | 1.258 | 93.443 | 1110054 | 0.327 | 79765 | 9845 | 118834 | 437 | 49 | 60133 | 1076050 |
+| 12 | ebrescf | `ycsb/ebrescf_2026_12_01_08_24/2026-12-01_10-11-51` | 11294 | 1.254 | 93.474 | 1099758 | 0.324 | 57291 | 7144 | 133179 | 854 | 66 | 58572 | 1067237 |
+
+### Consolidado (médias; DiD = (versão − base) − (A/A − base), relativo à base; última coluna = comparação direta)
+
+| Métrica | Base | A/A | ebrescf | ebrescf0 | A/A vs base | DiD ebrescf | DiD ebrescf0 | ebrescf vs ebrescf0 | Ruído σ |
+|---|---|---|---|---|---|---|---|---|---|
+| Vazão (req/s) | 12035 | 11240 | 11307 | 10986 | -6.61% | +0.55% | -2.11% | +2.92% | 6.94% |
+| Latência média (ms) | 0.333 | 0.355 | 0.353 | 0.363 | +6.50% | -0.70% | +2.50% | -2.94% | 6.83% |
+| p50 (ms) | 0.153 | 0.154 | 0.150 | 0.152 | +0.65% | -2.61% | -1.52% | -1.10% | 0.75% |
+| p95 (ms) | 1.167 | 1.182 | 1.246 | 1.281 | +1.28% | +5.43% | +8.45% | -2.76% | 3.30% |
+| Hit ratio (%) | 92.628 | 92.653 | 93.483 | 93.460 | +0.02 pp | +0.83 pp | +0.81 pp | +0.02 pp | 0.05 pp |
+| Reads `normal` | 1357359 | 1299058 | 1097674 | 1094715 | -4.30% | -14.84% | -15.05% | +0.27% | 7.79% |
+| Reads `normal` por transação | 0.376 | 0.384 | 0.323 | 0.332 | +2.32% | -16.29% | -13.97% | -2.62% | 2.12% |
+| Read time `normal` (ms) | 156772 | 151927 | 134257 | 133989 | -3.09% | -11.27% | -11.44% | +0.20% | 5.89% |
+| Escritas de backend `normal` | 24505 | 20888 | 57064 | 78913 | -14.76% | +147.63% | +236.79% | -27.69% | 22.67% |
+| Write time de backend `normal` (ms) | 2654 | 2326 | 7496 | 9991 | -12.37% | +194.82% | +288.85% | -24.98% | 23.67% |
+| bgwriter `buffers_clean` | 145823 | 141584 | 132362 | 117835 | -2.91% | -6.32% | -16.29% | +12.33% | 5.68% |
+| bgwriter `maxwritten_clean` | 1315 | 1254 | 875 | 398 | -4.64% | -28.81% | -65.08% | +119.75% | 9.22% |
+| checkpointer `buffers_written` | 302 | 264 | 72 | 49 | -12.38% | -63.65% | -71.38% | +47.62% | 7.46% |
+| Escritas de relação, todos os processos | 172169 | 164242 | 191024 | 198365 | -4.60% | +15.56% | +19.82% | -3.70% | 8.00% |
+| Escritas de relação por transação | 0.0476 | 0.0486 | 0.0563 | 0.0602 | +2.02% | +16.05% | +24.24% | -6.48% | 2.24% |
+| `idx_blks_read` | 101530 | 97452 | 58430 | 59149 | -4.02% | -38.43% | -37.73% | -1.22% | 7.55% |
+| `heap_blks_read` | 1281922 | 1227639 | 1065331 | 1061677 | -4.23% | -12.66% | -12.95% | +0.34% | 7.65% |
+| CPU user (%) | 30.33 | 29.67 | 28.98 | 28.45 | -2.18% | -2.27% | -4.02% | +1.86% | 3.76% |
+| CPU iowait (%) | 23.43 | 24.51 | 25.02 | 25.33 | +4.60% | +2.17% | +3.52% | -1.26% | 5.28% |
+
+| Rodada | Versão | Probação | Evidência | Condenadas | Despejos limpos | Despejos sujos | Trocas por limpa | Adiamento esgotado |
+|---|---|---|---|---|---|---|---|---|
+| 3 | ebrescf | 809480 | 219312 | 76503 | 1047821 | 57474 | 36307 | 675 |
+| 4 | ebrescf0 | 802441 | 219135 | 76241 | 1018425 | 79392 | 0 | 0 |
+| 5 | ebrescf | 834474 | 226713 | 80098 | 1081776 | 59509 | 37835 | 768 |
+| 6 | ebrescf0 | 823874 | 227236 | 78272 | 1048681 | 80701 | 0 | 0 |
+| 11 | ebrescf0 | 829655 | 227955 | 79208 | 1055452 | 81366 | 0 | 0 |
+| 12 | ebrescf | 823738 | 223619 | 79038 | 1067584 | 58811 | 36588 | 733 |
+
+- **Logs**: 59.827 linhas `ERROR`, todas `could not serialize access`; 0 `FATAL`, `PANIC` ou `TRAP` na bateria.
+- **Decisão: Descartado** (Seção 7): escritas de backend +147,63% (limite +100%) e p95 +5,43% (limite +5%; σ 3,3%). Passaram no aceite: hit +0,83 pp, reads/tx -16,29%, vazão +0,55% e checkpointer -63,65%. Campeão inalterado: base. Sem ajuste fino e sem ablações.
+- **H6 isolada** (`ebrescf` vs `ebrescf0`): escritas de backend -27,69%, write time -24,98%, p95 -2,76% (dentro do ruído), leituras sem diferença relevante (+0,27%). O efeito vai na direção prevista, mas é insuficiente.
+- **`EXP-05` repetido** (`ebrescf0`, mesmo comportamento): hit +0,81 pp, reads/tx -13,97%, escritas de backend +236,79%, p95 +8,45%, em linha com +0,82 pp, −12,4%, +262% e +8,7% do ciclo anterior.
+- **Limites**: `pg_stat_io` inclui o aquecimento; reads por transação são aproximadas. Causa das escritas síncronas restantes não investigada. Não executados: ablações B1–B4, YCSB-A, TPC-C, TPC-H em benchmark, custo de CPU e TAP.

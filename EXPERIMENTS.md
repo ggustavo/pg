@@ -1,6 +1,6 @@
 # Pesquisa de gerenciamento de buffer no PostgreSQL 19: resumo único
 
-Atualizado em 01/12 (EXP-05). Leia este arquivo primeiro. Rodadas, tabelas e validações completas estão em [docs/HISTORICO_EXPERIMENTOS.md](docs/HISTORICO_EXPERIMENTOS.md), a ser consultado só quando necessário.
+Atualizado em 01/12 (EXP-06). Leia este arquivo primeiro. Rodadas, tabelas e validações completas estão em [docs/HISTORICO_EXPERIMENTOS.md](docs/HISTORICO_EXPERIMENTOS.md), a ser consultado só quando necessário.
 
 ## Objetivo e regras de comparação
 - Criar uma nova política de gerenciamento de buffer (linha CLOCK / EBRES / PBM) para artigo. O PostgreSQL é só o motor de validação.
@@ -11,11 +11,11 @@ Atualizado em 01/12 (EXP-05). Leia este arquivo primeiro. Rodadas, tabelas e val
 | Item | Situação |
 |---|---|
 | Campeão da linhagem do artigo | `EXP-00-AA` (base `f8d8ce3e23`) |
-| Último experimento | `EXP-05-EBRES-HORIZON`, descartado |
+| Último experimento | `EXP-06-EBRES-CLEANFIRST`, descartado |
 | Versões compiladas | `versions/<nome>_AAAA_MM_DD_HH_MM/` (porta `5433`); `PG19_NEW` é só a oficina de código |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados carregados nas duas portas | TPC-H SF=1; YCSB 1154 MB e TPC-C 1040 MB, com `<workload>_clean` |
-| Próximo passo | Pesquisador analisar os números do `EXP-05` |
+| Próximo passo | Pesquisador analisar os números do `EXP-06` |
 
 ## Versões nomeadas (desde 01/12)
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -43,6 +43,7 @@ Atualizado em 01/12 (EXP-05). Leia este arquivo primeiro. Rodadas, tabelas e val
 | `EXP-00-AA` (YCSB, 01/12) | A/A com versões nomeadas (`aa_calib`) | YCSB-B | Base 11.800 req/s, acerto 92,63%, leituras `normal` 1.349.322; A/A 11.623 / 92,65% / 1.321.440 | Base |
 | `EXP-05-EBRES-HORIZON` | Expulsa primeiro páginas sem evidência de reuso (`a52b64bf03`) | YCSB-B | Acerto +0,82 pp, leituras `normal` por transação −12,4%, p95 +8,7%, vazão −6,1% (no ruído), escritas de backend +262% (DiD) | Descartado |
 | `EXP-05` ablação A1 | `ebres_sweep` do `EXP-04` com `dirty_penalty=1` (`412db4cb98`) | YCSB-B | Acerto −0,72 pp, leituras por transação +6,9%, p95 +4,8%, escritas de backend +185% (DiD) | Ablação |
+| `EXP-06-EBRES-CLEANFIRST` | `EXP-05` mais preferência por página limpa, adiamento até 4 (`4f2e83a6b0`) | YCSB-B | Acerto +0,83 pp, leituras por transação −16,29%, p95 +5,43%, vazão +0,55%, escritas de backend +147,63% (DiD) | Descartado |
 
 ## O que aprendemos
 - TPC-H serial em 128 MB quase não distingue políticas de substituição (efeito abaixo de 0,5% em dois experimentos).
@@ -53,9 +54,10 @@ Atualizado em 01/12 (EXP-05). Leia este arquivo primeiro. Rodadas, tabelas e val
 - `EXP-05`: primeiro ganho de acerto e de leituras da linhagem, mas com p95 maior e escritas síncronas de backend 4× a A/A. Despejos: cerca de 73% em probação, 20% com evidência, 7% condenados.
 - A1: com a penalidade neutra, o `ebres_sweep` ainda perde do CLOCK; pelo critério do plano, a ordem entre páginas com e sem evidência (D2) era um problema.
 - Não rodados no `EXP-04`: YCSB-A, TPC-C, TPC-H de controle, custo de CPU (`pgbench`) e ablações.
+- `EXP-06`: a preferência por limpa reduziu as escritas de backend em 27,69% contra o mesmo código com ela desligada, sem mudar as leituras; ainda longe da base. O controle repetiu o ganho de acerto e a piora de p95 do `EXP-05`.
 
 ## Ideias em aberto
-1. Entender o aumento das escritas síncronas de backend e do p95 no `EXP-05`.
+1. Reduzir o restante das escritas síncronas de backend e o p95 mantendo o ganho de acerto (`EXP-05`/`EXP-06`).
 2. Ablações do `EXP-05` não rodadas: histórico (`ebres_history_factor=0`), horizonte (0,5 / 2,0), janela (2, 4, 16), `dirty_penalty=2` em escrita.
 3. Medir o limite superior com o ótimo de Belady (MIN) sobre um registro de acessos; exige instrumentação.
 4. Penalizar na expulsão o custo de gravar o WAL (registro de transações), só se a penalidade de escrita der efeito.
