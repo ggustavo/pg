@@ -90,8 +90,10 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
 
 ## Pendências
+- Máquina: o usuário pretende aumentar os cores da VPS (a referência fixa foi medida com 2 vCPUs). Se `nproc` for diferente de 2, ela não vale: pedir autorização para refazê-la antes de comparar.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 - Citações clássicas do plano `EXP-04` foram feitas de memória; conferir antes do artigo.
+- `EXP-08-PBM-PORT` (linha de base PBM, fora da linhagem): plano pronto em `Shared/research/plans/EXP-08-PBM-PORT.md`, aguardando o Orquestrador abrir o ciclo. Pesquisa de base em `Shared/research/pbm/REPORT.md`.
 
 ## Onde está cada coisa
 | Conteúdo | Local |
