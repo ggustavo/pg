@@ -428,9 +428,11 @@
                     </div>
                     <!-- New Server -->
                     <div class="db-status-card">
-                        <div class="db-name">PG19_NEW</div>
+                        <div class="db-name">VERSÕES (5433)</div>
                         <div class="db-badge badge-unknown" id="status-new-badge">UNKNOWN</div>
+                        <div id="running-version-label" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 8px; word-break: break-all;"></div>
                         <div class="db-actions">
+                            <select class="form-select" id="version-select" style="margin-bottom: 4px;"></select>
                             <button class="btn btn-success btn-sm" id="btn-start-new" onclick="runAction('start_new')">▶ Start (5433)</button>
                             <button class="btn btn-danger btn-sm" id="btn-stop-new" onclick="runAction('stop_new')">■ Stop (5433)</button>
                             <button class="btn btn-outline btn-sm" id="btn-status-new" onclick="runAction('status_new')" style="margin-top: 4px; font-size: 0.85rem; padding: 8px;">🔍 Status & Sizes</button>
@@ -443,14 +445,14 @@
             <div class="card">
                 <h2 class="card-title">🛠️ Compilation Controller</h2>
                 <div class="control-row">
-                    <label class="checkbox-group">
-                        <input type="checkbox" id="clean-build">
-                        <span>Full Clean Build (<code>--clean</code> / deletes database data)</span>
-                    </label>
+                    <div class="control-group">
+                        <label for="approach-name">Nome da abordagem (compila o código atual de PG19_NEW)</label>
+                        <input type="text" class="form-select" id="approach-name" placeholder="ex.: harx → harx_AAAA_MM_DD_HH_MM (UTC)" maxlength="30" autocomplete="off">
+                    </div>
                 </div>
                 <div class="control-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
                     <button class="btn btn-primary" id="btn-compile-base" onclick="runCompile('compile_base')">⚙ Compile Base</button>
-                    <button class="btn btn-primary" id="btn-compile-new" onclick="runCompile('compile_new')">⚙ Compile New</button>
+                    <button class="btn btn-primary" id="btn-compile-new" onclick="runCompile('compile_new')">⚙ Compilar nova versão</button>
                 </div>
             </div>
 
@@ -470,10 +472,8 @@
                 </div>
                 <div class="control-row">
                     <div class="control-group">
-                        <label for="port-select">Database Instance (Port)</label>
-                        <select class="form-select" id="port-select">
-                            <option value="5433">PG19_NEW (Port 5433)</option>
-                            <option value="5432">PG19_BASE (Port 5432)</option>
+                        <label for="target-select">Instância / versão</label>
+                        <select class="form-select" id="target-select">
                         </select>
                     </div>
                 </div>
@@ -522,8 +522,40 @@ Click any action button on the left to start compiling, managing servers, or exe
 
         document.addEventListener('DOMContentLoaded', () => {
             // Check once on load to populate state, no recurring interval/polling
-            checkDBStatuses();
+            checkDBStatuses().then(loadVersions);
         });
+
+        let knownVersions = null;
+
+        async function loadVersions() {
+            try {
+                const response = await fetch('/api/versions', { cache: 'no-store' });
+                const data = await response.json();
+                const startSel = document.getElementById('version-select');
+                const targetSel = document.getElementById('target-select');
+                const prevStart = startSel.value;
+                const prevTarget = targetSel.value;
+                startSel.innerHTML = '';
+                targetSel.innerHTML = '';
+                targetSel.add(new Option('base (porta 5432)', 'base'));
+                (data.versions || []).forEach(v => {
+                    startSel.add(new Option(v.name, v.name));
+                    targetSel.add(new Option(v.name + ' (porta 5433)', v.name));
+                });
+                if (!startSel.options.length) {
+                    startSel.add(new Option('nenhuma versão compilada', ''));
+                }
+                const names = (data.versions || []).map(v => v.name);
+                const pick = (...values) => values.find(v => v === 'base' || names.includes(v));
+                // A version compiled since the last refresh becomes the selected one
+                const added = knownVersions && names.find(n => !knownVersions.includes(n));
+                knownVersions = names;
+                startSel.value = pick(added, prevStart, data.running, names[0]) || '';
+                targetSel.value = pick(added, prevTarget, data.running, names[0]) || 'base';
+            } catch (err) {
+                console.error('Error fetching versions:', err);
+            }
+        }
 
         function appendLine(text, styleClass = '') {
             const container = document.getElementById('terminal-content');
@@ -579,7 +611,7 @@ Click any action button on the left to start compiling, managing servers, or exe
                 statusText.style.color = 'var(--text-muted)';
                 cmdLabel.textContent = 'No active command';
                 activeTaskId = null;
-                checkDBStatuses();
+                checkDBStatuses().then(loadVersions);
             }
         }
 
@@ -641,7 +673,7 @@ Click any action button on the left to start compiling, managing servers, or exe
                 const response = await fetch('/api/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action })
+                    body: JSON.stringify({ action, version: document.getElementById('version-select').value })
                 });
                 const data = await response.json();
                 if (data.error) {
@@ -655,12 +687,16 @@ Click any action button on the left to start compiling, managing servers, or exe
         }
 
         async function runCompile(action) {
-            const clean = document.getElementById('clean-build').checked;
+            const name = document.getElementById('approach-name').value.trim();
+            if (action === 'compile_new' && !name) {
+                alert('Informe o nome da abordagem.');
+                return;
+            }
             try {
                 const response = await fetch('/api/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action, clean })
+                    body: JSON.stringify({ action, name })
                 });
                 const data = await response.json();
                 if (data.error) {
@@ -675,7 +711,7 @@ Click any action button on the left to start compiling, managing servers, or exe
 
         async function runBenchmark(action) {
             const workload = document.getElementById('workload-select').value;
-            const port = document.getElementById('port-select').value;
+            const target = document.getElementById('target-select').value;
             
             if (action === 'run_bench' && workload === 'all') {
                 alert('The "ALL" option is only valid for loading data, not for running benchmark tests directly. Please select a specific workload (tpch, tpcc, ycsb).');
@@ -686,7 +722,7 @@ Click any action button on the left to start compiling, managing servers, or exe
                 const response = await fetch('/api/run', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action, workload, port })
+                    body: JSON.stringify({ action, workload, target })
                 });
                 const data = await response.json();
                 if (data.error) {
@@ -716,9 +752,9 @@ Click any action button on the left to start compiling, managing servers, or exe
             }
         }
 
-        async function checkDBStatuses() {
+        async function checkDBStatuses(retries = 2) {
             try {
-                const response = await fetch('/api/db-status');
+                const response = await fetch('/api/db-status', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
                 const data = await response.json();
                 
                 const baseBadge = document.getElementById('status-base-badge');
@@ -730,6 +766,9 @@ Click any action button on the left to start compiling, managing servers, or exe
                     baseBadge.className = 'db-badge badge-stopped';
                 }
 
+                document.getElementById('running-version-label').textContent =
+                    data.new_version ? 'Rodando: ' + data.new_version : '';
+
                 const newBadge = document.getElementById('status-new-badge');
                 if (data.new === 'running') {
                     newBadge.textContent = 'ONLINE';
@@ -739,6 +778,8 @@ Click any action button on the left to start compiling, managing servers, or exe
                     newBadge.className = 'db-badge badge-stopped';
                 }
             } catch (err) {
+                // A request sent right after a task stream closes can stall: try again
+                if (retries > 0) return checkDBStatuses(retries - 1);
                 console.error('Error fetching database status:', err);
             }
         }

@@ -9,6 +9,7 @@ import queue
 import socket
 import datetime
 import hmac
+import re
 from flask import Flask, jsonify, send_from_directory, make_response, request, Response, session, redirect, url_for
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -385,6 +386,37 @@ def parse_params_json(params_path):
         
     return params_data
  
+VERSION_RE = re.compile(r'^[a-z][a-z0-9_-]*_\d{4}(_\d{2}){4}$')
+APPROACH_RE = re.compile(r'^(?!(?:new|all)$|base)(?!.*(?:pgsql|postgres))[a-z][a-z0-9_-]{0,29}$')
+
+def read_json(path):
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+def list_versions():
+    """Compiled versions in versions/, newest first."""
+    root = os.path.join(project_root, "versions")
+    if not os.path.isdir(root):
+        return []
+    found = []
+    for name in os.listdir(root):
+        info_path = os.path.join(root, name, "version.json")
+        if VERSION_RE.match(name) and os.path.isfile(info_path):
+            found.append({**read_json(info_path), "name": name})
+    return sorted(found, key=lambda v: v["name"][-16:], reverse=True)
+
+def running_version():
+    if is_db_running(5433) != "running":
+        return None
+    try:
+        with open(os.path.join(project_root, "data_new", ".running_version"), 'r') as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
 def compile_experiments_dict():
     results_root = os.path.join(project_root, "benchbase-postgres", "results")
     experiments = {}
@@ -399,20 +431,10 @@ def compile_experiments_dict():
                 rel_path = os.path.relpath(root, results_root)
                 parts = rel_path.split(os.sep)
                 
-                if len(parts) >= 3:
-                    workload = parts[0]
-                    port_str = parts[1]
-                    timestamp = parts[2]
-                else:
-                    workload = "unknown"
-                    if len(parts) >= 2:
-                        port_str = parts[0]
-                        timestamp = parts[1]
-                    else:
-                        port_str = "port_5432"
-                        timestamp = parts[0]
- 
-                db_name = "Base (5432)" if "5432" in port_str else ("New (5433)" if "5433" in port_str else port_str)
+                # results/<workload>/<base | version>/<timestamp>
+                if len(parts) != 3:
+                    continue
+                workload, db_name, timestamp = parts
  
                 prefix = csv_path[:-12]
                 summary_path = prefix + ".summary.json"
@@ -459,7 +481,8 @@ def compile_experiments_dict():
                     "bgwriter": bgwriter,
                     "pg_stat_io": pg_stat_io,
                     "config": config_xml_data,
-                    "db_params": db_params_data
+                    "db_params": db_params_data,
+                    "version": read_json(os.path.join(root, "version.json"))
                 }
     return experiments
 
@@ -531,10 +554,19 @@ def get_experiments():
 
 @app.route('/api/db-status')
 def get_db_status():
-    return jsonify({
+    response = jsonify({
         "base": is_db_running(5432),
-        "new": is_db_running(5433)
+        "new": is_db_running(5433),
+        "new_version": running_version()
     })
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+@app.route('/api/versions')
+def get_versions():
+    response = jsonify({"versions": list_versions(), "running": running_version()})
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
 
 @app.route('/api/tasks')
 def list_tasks():
@@ -566,39 +598,42 @@ def run_command_api():
     req_data = request.json or {}
     action = req_data.get("action")
     
+    names = [v["name"] for v in list_versions()]
     cmd = []
     if action == "compile_base":
         cmd = ["./2_compile.sh", "base"]
-        if req_data.get("clean"):
-            cmd.append("--clean")
     elif action == "compile_new":
-        cmd = ["./2_compile.sh", "new"]
-        if req_data.get("clean"):
-            cmd.append("--clean")
+        name = str(req_data.get("name") or "").strip()
+        if not APPROACH_RE.match(name):
+            return jsonify({"error": "Nome inválido: use letras minúsculas, números, '-' ou '_' (até 30), começando por letra. 'new', 'all' e 'base' são reservados."}), 400
+        cmd = ["./2_compile.sh", name]
     elif action == "start_base":
-        cmd = ["./start.sh", "5432"]
+        cmd = ["./start.sh", "base"]
     elif action == "stop_base":
-        cmd = ["./stop.sh", "5432"]
+        cmd = ["./stop.sh", "base"]
     elif action == "start_new":
-        cmd = ["./start.sh", "5433"]
+        version = req_data.get("version")
+        if version not in names:
+            return jsonify({"error": "Selecione uma versão compilada"}), 400
+        cmd = ["./start.sh", version]
     elif action == "stop_new":
         cmd = ["./stop.sh", "5433"]
     elif action == "status_base":
         cmd = ["./status.sh", "5432"]
     elif action == "status_new":
         cmd = ["./status.sh", "5433"]
-    elif action == "load_bench":
+    elif action in ("load_bench", "run_bench"):
         workload = req_data.get("workload")
-        port = req_data.get("port")
-        if workload not in ["tpcc", "tpch", "ycsb", "all"] or port not in ["5432", "5433"]:
+        target = req_data.get("target")
+        allowed = ["tpcc", "tpch", "ycsb"] + (["all"] if action == "load_bench" else [])
+        if workload not in allowed or target not in ["base"] + names:
             return jsonify({"error": "Invalid arguments"}), 400
-        cmd = ["./3_benchbase_loader.sh", workload, port]
-    elif action == "run_bench":
-        workload = req_data.get("workload")
-        port = req_data.get("port")
-        if workload not in ["tpcc", "tpch", "ycsb"] or port not in ["5432", "5433"]:
-            return jsonify({"error": "Invalid arguments"}), 400
-        cmd = ["./4_benchbase_test.sh", workload, port]
+        if action == "run_bench":
+            cmd = ["./4_benchbase_test.sh", workload, target]
+        else:
+            if target != "base" and running_version() != target:
+                return jsonify({"error": f"Inicie a versão {target} antes de carregar dados"}), 400
+            cmd = ["./3_benchbase_loader.sh", workload, "5432" if target == "base" else "5433"]
     else:
         return jsonify({"error": "Unknown action"}), 400
         

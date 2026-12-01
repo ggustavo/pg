@@ -3,40 +3,42 @@
 # Exit immediately if a command exits with a non-zero status
 set -e
 
-PORT=$1
-
-if [ -z "$PORT" ]; then
-    echo "Usage: $0 <port>"
-    echo "  port: database port (e.g. 5432, 5433)"
-    exit 1
-fi
-
-if [ "$PORT" = "5432" ]; then
-    DB_NAME="PG19_BASE"
-elif [ "$PORT" = "5433" ]; then
-    DB_NAME="PG19_NEW"
-else
-    echo "Error: Unsupported port '$PORT'. Only 5432 and 5433 are supported."
+if [ -z "$1" ]; then
+    echo "Usage: $0 <target>"
+    echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão em execução)"
     exit 1
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-POSTGRES_BIN_DIR="$SCRIPT_DIR/$DB_NAME/tmp_install/bin"
-POSTGRES_DATA_DIR="$SCRIPT_DIR/$DB_NAME/tmp_install/data"
+source "$SCRIPT_DIR/lib_targets.sh"
+if [ "$1" = "5433" ] && ! new_server_running; then
+    echo "Postgres on port 5433 is not running."
+    exit 0
+fi
+resolve_target "$1"
 
-echo "=== Stopping Postgres ($DB_NAME) on port $PORT ==="
+echo "=== Stopping Postgres ($LABEL) on port $PORT ==="
 
 # 1. Verify Postgres installation
-if [ ! -d "$POSTGRES_BIN_DIR" ]; then
-    echo "Error: Postgres binaries not found at $POSTGRES_BIN_DIR."
+if [ ! -d "$BIN_DIR" ]; then
+    echo "Error: Postgres binaries not found at $BIN_DIR."
     exit 1
 fi
 
+if [ "$PORT" = "5433" ]; then
+    RUNNING="$(running_version)"
+    if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
+        echo "Port 5433 is running '$RUNNING', not '$LABEL'. Nothing stopped (use ./stop.sh 5433)."
+        exit 0
+    fi
+fi
+
 # 2. Stop Postgres if it is running
-if "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; then
+if "$BIN_DIR/pg_ctl" status -D "$DATA_DIR" >/dev/null 2>&1; then
     echo "Stopping Postgres server..."
-    "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" stop -m fast
+    "$BIN_DIR/pg_ctl" -D "$DATA_DIR" stop -m fast
+    if [ "$PORT" = "5433" ]; then rm -f "$RUNNING_FILE"; fi
     echo "Postgres stopped successfully!"
 else
-    echo "Postgres ($DB_NAME) is not running."
+    echo "Postgres ($LABEL) is not running."
 fi

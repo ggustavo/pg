@@ -1,6 +1,6 @@
 # Pesquisa de gerenciamento de buffer no PostgreSQL 19: resumo único
 
-Atualizado em 01/12 (após o Ciclo #4). Leia este arquivo primeiro. Rodadas, tabelas e validações completas estão em [docs/HISTORICO_EXPERIMENTOS.md](docs/HISTORICO_EXPERIMENTOS.md), a ser consultado só quando necessário.
+Atualizado em 01/12 (versões nomeadas). Leia este arquivo primeiro. Rodadas, tabelas e validações completas estão em [docs/HISTORICO_EXPERIMENTOS.md](docs/HISTORICO_EXPERIMENTOS.md), a ser consultado só quando necessário.
 
 ## Objetivo e regras de comparação
 - Criar uma nova política de gerenciamento de buffer (linha CLOCK / EBRES / PBM) para artigo. O PostgreSQL é só o motor de validação.
@@ -12,10 +12,17 @@ Atualizado em 01/12 (após o Ciclo #4). Leia este arquivo primeiro. Rodadas, tab
 |---|---|
 | Campeão da linhagem do artigo | `EXP-00-AA` (base `f8d8ce3e23`) |
 | Último experimento | `EXP-04-EBRES-SWEEP`, descartado |
-| Diretório `PG19_NEW` | branch `exp/ebres-sweep` (`412db4cb98`) compilada, `buffer_replacement_policy=clock` |
+| Versões compiladas | `versions/<nome>_AAAA_MM_DD_HH_MM/` (porta `5433`); `PG19_NEW` é só a oficina de código |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados carregados nas duas portas | TPC-H SF=1; YCSB 1154 MB e TPC-C 1040 MB, com `<workload>_clean` |
 | Próximo passo sugerido | Revisar a penalidade de página suja e repetir YCSB-B com `ebres_dirty_penalty=1` |
+
+## Versões nomeadas (desde 01/12)
+- Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
+- Cada versão congela binários, commit e parâmetros (`benchmark_pg_new.conf`). Parâmetro diferente = nova versão.
+- Ligar e testar: `./start.sh <versao>`, `./4_benchbase_test.sh <carga> <base|versao> [--smoke]`. Não é preciso trocar de branch.
+- Um banco só para a `5433` (`data_new/`): abordagens não podem mudar o formato dos dados em disco.
+- Os resultados brutos dos ciclos #1 a #4 foram apagados em 01/12 a pedido do usuário; os números abaixo são o registro que restou. Refazer a A/A antes da próxima comparação.
 
 ## Protocolo de medição
 - Comum às duas portas (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
@@ -54,9 +61,9 @@ Atualizado em 01/12 (após o Ciclo #4). Leia este arquivo primeiro. Rodadas, tab
 9. Fora do artigo (engenharia, `EXP-03`): regressões em Q9, Q5, Q12, Q4 e `io_method=io_uring`.
 
 ## Armadilhas operacionais
-- Em `PG19_BASE` e `PG19_NEW`, nunca usar `2_compile.sh ... --clean`, `make clean/distclean` na raiz nem `make check`: apagam `tmp_install`, inclusive os dados.
-- O build não rastreia dependências: ao trocar de branch com mudança em cabeçalhos, limpar `src`, `contrib` e `config` antes de compilar.
-- `benchmark_pg_new.conf` só pode conter GUCs existentes no binário atual.
+- Em `PG19_BASE` (dados dentro de `tmp_install`), nunca usar `2_compile.sh ... --clean`, `make clean/distclean` na raiz nem `make check`: apagam `tmp_install`, inclusive os dados.
+- Versões são sempre build limpo. `make check` e builds manuais em `PG19_NEW` não afetam versões já compiladas.
+- `benchmark_pg_new.conf` só pode conter GUCs existentes no código que será compilado.
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
 
 ## Pendências
@@ -69,5 +76,5 @@ Atualizado em 01/12 (após o Ciclo #4). Leia este arquivo primeiro. Rodadas, tab
 | Planos de cada experimento | `Shared/research/plans/` |
 | Resumos de artigos | `Shared/research/summaries/` |
 | PDFs | `biblioteca/artigos/` do Pesquisador ou `Shared/research/papers/` |
-| Resultados brutos | `benchbase-postgres/results/` |
+| Resultados brutos | `benchbase-postgres/results/<carga>/<base ou versao>/` |
 | Código | `ggustavo/postgres`, branches `exp/*` |

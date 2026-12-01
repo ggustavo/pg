@@ -5,15 +5,15 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKLOAD=$1
-PORT=$2
+TARGET=$2
 MODE_ARG="${3:-}"
 BENCHBASE_DIR="$SCRIPT_DIR/benchbase-postgres"
 
 # Validate mandatory parameters
-if [ -z "$WORKLOAD" ] || [ -z "$PORT" ]; then
-    echo "Usage: $0 <workload> <port> [--smoke]"
+if [ -z "$WORKLOAD" ] || [ -z "$TARGET" ]; then
+    echo "Usage: $0 <workload> <target> [--smoke]"
     echo "  workload: tpcc, tpch, or ycsb"
-    echo "  port: database port (e.g. 5432, 5433)"
+    echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
     exit 1
 fi
 
@@ -25,8 +25,11 @@ elif [ -n "$MODE_ARG" ]; then
     exit 1
 fi
 
+source "$SCRIPT_DIR/lib_targets.sh"
+resolve_target "$TARGET"
+
 if [ "$RUN_MODE" = "smoke" ] && [ "$PORT" != "5433" ]; then
-    echo "Error: --smoke mode is only allowed on port 5433 (PG19_NEW)."
+    echo "Error: --smoke mode is only allowed for versions (port 5433)."
     exit 1
 fi
 
@@ -54,22 +57,20 @@ fi
 
 echo "=== Running Benchbase Test ==="
 echo "Workload: $WORKLOAD"
-echo "Port:     $PORT"
+echo "Target:   $LABEL (port $PORT)"
 echo "Mode:     $RUN_MODE"
 echo ""
 
-if [ "$PORT" = "5432" ]; then
-    INST_DIR="PG19_BASE"
-elif [ "$PORT" = "5433" ]; then
-    INST_DIR="PG19_NEW"
-else
-    INST_DIR=""
+PSQL_BIN="$BIN_DIR/psql"
+
+# Port 5433 may be running another version: stop it before starting the requested one
+if [ "$PORT" = "5433" ] && [ -n "$(running_version)" ] && [ "$(running_version)" != "$LABEL" ]; then
+    "$SCRIPT_DIR/stop.sh" 5433
 fi
-PSQL_BIN="$SCRIPT_DIR/$INST_DIR/tmp_install/bin/psql"
 
 # Write workloads: restore the database from its clean template before the test
-if { [ "$WORKLOAD" = "tpcc" ] || [ "$WORKLOAD" = "ycsb" ]; } && [ -n "$INST_DIR" ]; then
-    "$SCRIPT_DIR/start.sh" "$PORT"
+if [ "$WORKLOAD" = "tpcc" ] || [ "$WORKLOAD" = "ycsb" ]; then
+    "$SCRIPT_DIR/start.sh" "$LABEL"
     if PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${WORKLOAD}_clean'" | grep -q 1; then
         echo "=== Restoring '$WORKLOAD' from clean template '${WORKLOAD}_clean' ==="
         PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 \
@@ -82,28 +83,18 @@ if { [ "$WORKLOAD" = "tpcc" ] || [ "$WORKLOAD" = "ycsb" ]; } && [ -n "$INST_DIR"
     echo ""
 fi
 
-# Restart PostgreSQL instance based on port to reset metrics
-echo "=== Restarting PostgreSQL on port $PORT to reset metrics ==="
-if [ "$PORT" = "5432" ] || [ "$PORT" = "5433" ]; then
-    "$SCRIPT_DIR/stop.sh" "$PORT"
-    "$SCRIPT_DIR/start.sh" "$PORT"
-else
-    echo "Warning: Unknown port $PORT. Skipping PostgreSQL restart."
-fi
+# Restart the instance to reset metrics
+echo "=== Restarting PostgreSQL ($LABEL) on port $PORT to reset metrics ==="
+"$SCRIPT_DIR/stop.sh" "$PORT"
+"$SCRIPT_DIR/start.sh" "$LABEL"
 echo ""
 
 # Reset PostgreSQL stats so we don't accumulate metrics from data loading or previous runs
 echo "=== Resetting PostgreSQL statistics for workload database '$WORKLOAD' on port $PORT ==="
-
-if [ -n "$INST_DIR" ] && [ -d "$SCRIPT_DIR/$INST_DIR/tmp_install/bin" ]; then
-    PSQL_BIN="$SCRIPT_DIR/$INST_DIR/tmp_install/bin/psql"
-    # Reset current database stats
-    PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d "$WORKLOAD" -c "SELECT pg_stat_reset();" || echo "Warning: Could not reset database stats (database might not exist yet)"
-    # Reset shared statistics (bgwriter, io, checkpointer and wal)
-    PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d postgres -c "SELECT pg_stat_reset_shared('bgwriter'); SELECT pg_stat_reset_shared('io'); SELECT pg_stat_reset_shared('checkpointer'); SELECT pg_stat_reset_shared('wal');" || echo "Warning: Could not reset shared stats"
-else
-    echo "Warning: Could not find psql binary to reset stats."
-fi
+# Reset current database stats
+PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d "$WORKLOAD" -c "SELECT pg_stat_reset();" || echo "Warning: Could not reset database stats (database might not exist yet)"
+# Reset shared statistics (bgwriter, io, checkpointer and wal)
+PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d postgres -c "SELECT pg_stat_reset_shared('bgwriter'); SELECT pg_stat_reset_shared('io'); SELECT pg_stat_reset_shared('checkpointer'); SELECT pg_stat_reset_shared('wal');" || echo "Warning: Could not reset shared stats"
 echo ""
 
 generate_config() {
@@ -133,11 +124,24 @@ generate_config "$WORKLOAD" "$PORT" "$WORKLOAD"
 # Define results directory based on mode, workload, port, and timestamp
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
 if [ "$RUN_MODE" = "smoke" ]; then
-    RESULTS_DIR="results_smoke/${WORKLOAD}/port_${PORT}/${TIMESTAMP}"
+    RESULTS_DIR="results_smoke/${WORKLOAD}/${LABEL}/${TIMESTAMP}"
 else
-    RESULTS_DIR="results/${WORKLOAD}/port_${PORT}/${TIMESTAMP}"
+    RESULTS_DIR="results/${WORKLOAD}/${LABEL}/${TIMESTAMP}"
 fi
 mkdir -p "$RESULTS_DIR"
+
+# Keep with the run which code and parameters produced it
+if [ -n "$VERSION_DIR" ]; then
+    cp "$VERSION_DIR/version.json" "$RESULTS_DIR/version.json"
+else
+    printf '{"name": "base", "commit": "%s"}\n' "$(git -C "$SCRIPT_DIR/PG19_BASE" rev-parse HEAD)" > "$RESULTS_DIR/version.json"
+fi
+
+# Also record the server value of every parameter frozen with the version
+EXTRA_SETTINGS=""
+if [ -n "$VERSION_DIR" ]; then
+    EXTRA_SETTINGS="$(sed -nE "s/^[[:space:]]*([A-Za-z_][A-Za-z0-9_.]*)[[:space:]]*=.*/,'\1'/p" "$VERSION_DIR/version.conf" | tr -d '\n')"
+fi
 
 # Record CPU usage during the run (vmstat every 5 s) to rule out CPU saturation as a confounder
 VMSTAT_LOG="$RESULTS_DIR/vmstat.log"
@@ -165,7 +169,7 @@ SELECT json_build_object(
   'pg_stat_wal',          (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_wal t),
   'psql_pg_stat_bgwriter',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_bgwriter t),
   'psql_pg_stat_database',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_database t WHERE t.datname = '$WORKLOAD'),
-  'psql_server_settings',      (SELECT COALESCE(json_object_agg(name, setting), '{}'::json) FROM pg_settings WHERE name IN ('buffer_replacement_policy','ebres_sample_size','ebres_alpha','ebres_history_factor','ebres_dirty_penalty','shared_buffers','work_mem','io_method','effective_io_concurrency','io_combine_limit','debug_io_direct','track_io_timing','track_wal_io_timing'))
+  'psql_server_settings',      (SELECT COALESCE(json_object_agg(name, setting), '{}'::json) FROM pg_settings WHERE name IN ('buffer_replacement_policy','ebres_sample_size','ebres_alpha','ebres_history_factor','ebres_dirty_penalty','shared_buffers','work_mem','io_method','effective_io_concurrency','io_combine_limit','debug_io_direct','track_io_timing','track_wal_io_timing'$EXTRA_SETTINGS))
 );" > "$STATS_FILE"
 
 PGPASSWORD=postgres "$PSQL_BIN" -h localhost -p "$PORT" -U postgres -d "$WORKLOAD" -X -At -v ON_ERROR_STOP=1 -c "

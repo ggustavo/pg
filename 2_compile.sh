@@ -8,22 +8,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 TARGET=$1
 if [ -z "$TARGET" ]; then
-    echo "Usage: $0 <target> [--clean|-c]"
-    echo "  target: 'base' or 'new'"
+    echo "Usage: $0 base [--clean|-c]"
+    echo "       $0 <approach-name>     (ex.: $0 harx -> versions/harx_AAAA_MM_DD_HH_MM)"
     exit 1
 fi
-
-if [ "$TARGET" = "base" ]; then
-    DB_NAME="PG19_BASE"
-elif [ "$TARGET" = "new" ]; then
-    DB_NAME="PG19_NEW"
-else
-    echo "Error: Invalid target '$TARGET'. Use 'base' or 'new'."
-    exit 1
-fi
-
-POSTGRES_DIR="$SCRIPT_DIR/$DB_NAME"
-INSTALL_DIR="$SCRIPT_DIR/$DB_NAME/tmp_install"
 
 FORCE_CLEAN=false
 for arg in "${@:2}"; do
@@ -32,7 +20,33 @@ for arg in "${@:2}"; do
     fi
 done
 
-echo "=== Compiling Postgres ($DB_NAME) ==="
+if [ "$TARGET" = "base" ]; then
+    LABEL="base"
+    POSTGRES_DIR="$SCRIPT_DIR/PG19_BASE"
+    INSTALL_DIR="$POSTGRES_DIR/tmp_install"
+else
+    # A new frozen version built from whatever is checked out in PG19_NEW
+    if ! [[ "$TARGET" =~ ^[a-z][a-z0-9_-]{0,29}$ ]] || [[ "$TARGET" =~ ^(new|all|base.*)$ ]] || [[ "$TARGET" =~ (pgsql|postgres) ]]; then
+        echo "Error: Invalid approach name '$TARGET'."
+        echo "Use lowercase letters, digits, '-' or '_' (max 30, starting with a letter); 'new', 'all' and 'base*' are reserved."
+        exit 1
+    fi
+    LABEL="${TARGET}_$(date +%Y_%m_%d_%H_%M)"
+    POSTGRES_DIR="$SCRIPT_DIR/PG19_NEW"
+    INSTALL_DIR="$SCRIPT_DIR/versions/$LABEL"
+    FORCE_CLEAN=true
+    if [ -e "$INSTALL_DIR" ]; then
+        echo "Error: $INSTALL_DIR already exists. Wait one minute or use another name."
+        exit 1
+    fi
+    if [ -d "$POSTGRES_DIR/tmp_install/data" ]; then
+        echo "Error: $POSTGRES_DIR/tmp_install/data still exists and a clean build would delete it."
+        echo "Move it first: mv PG19_NEW/tmp_install/data data_new"
+        exit 1
+    fi
+fi
+
+echo "=== Compiling Postgres ($LABEL) ==="
 
 # Check if Postgres directory exists
 if [ ! -d "$POSTGRES_DIR" ]; then
@@ -63,6 +77,12 @@ if [ "$FORCE_CLEAN" = true ] && [ -f GNUmakefile ]; then
     make distclean || true
 fi
 
+# Remove a half-built version if anything fails
+if [ "$TARGET" != "base" ]; then
+    mkdir -p "$INSTALL_DIR"
+    trap '[ -f "$INSTALL_DIR/version.json" ] || { chmod -R u+w "$INSTALL_DIR"; rm -rf "$INSTALL_DIR"; echo "Build failed: version $LABEL discarded."; }' EXIT
+fi
+
 # Configure if GNUmakefile doesn't exist
 if [ ! -f GNUmakefile ]; then
     echo "Configuring Postgres build (installing to $INSTALL_DIR)..."
@@ -75,7 +95,8 @@ if [ ! -f GNUmakefile ]; then
         if ./configure --prefix="$INSTALL_DIR" --without-icu > "$INSTALL_DIR/configure.log" 2>&1; then
             echo "Configuration successful (without ICU)."
         else
-            echo "Error: Configuration failed. Check $INSTALL_DIR/configure.log for details."
+            echo "Error: Configuration failed. Last lines of configure.log:"
+            tail -n 30 "$INSTALL_DIR/configure.log"
             exit 1
         fi
     fi
@@ -89,5 +110,42 @@ make -j "$NUM_CORES"
 echo "Installing Postgres to $INSTALL_DIR..."
 make install
 
+if [ "$TARGET" != "base" ]; then
+    for ext in pg_buffercache pg_prewarm; do
+        make -C "contrib/$ext" install >/dev/null
+    done
+
+    # Freeze the runtime parameters and record where the binaries came from
+    cp "$SCRIPT_DIR/benchmark_pg_new.conf" "$INSTALL_DIR/version.conf"
+    git update-index -q --refresh || true
+    DIRTY=false
+    if [ -n "$(git status --porcelain)" ]; then
+        DIRTY=true
+        git status --porcelain > "$INSTALL_DIR/uncommitted.txt"
+        git diff HEAD > "$INSTALL_DIR/uncommitted.patch"
+        echo "Warning: PG19_NEW has uncommitted changes (saved in versions/$LABEL/)."
+    fi
+    chmod -R a-w "$INSTALL_DIR/bin" "$INSTALL_DIR/lib" "$INSTALL_DIR/share" "$INSTALL_DIR/include"
+    python3 -I - "$INSTALL_DIR" "$LABEL" "$TARGET" "$(git rev-parse HEAD)" "$(git rev-parse --abbrev-ref HEAD)" "$DIRTY" <<'PYEOF'
+import datetime, json, os, sys
+install_dir, label, approach, commit, branch, dirty = sys.argv[1:]
+params = {}
+with open(os.path.join(install_dir, "version.conf"), encoding="utf-8") as f:
+    for line in f:
+        line = line.split("#", 1)[0].strip()
+        if "=" in line:
+            k, v = line.split("=", 1)
+            params[k.strip()] = v.strip()
+info = {"name": label, "approach": approach, "commit": commit, "branch": branch,
+        "dirty": dirty == "true", "params": params,
+        "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+with open(os.path.join(install_dir, "version.json"), "w", encoding="utf-8") as f:
+    json.dump(info, f, indent=2)
+PYEOF
+fi
+
 echo "=== Compilation and Installation Completed ==="
 echo "Executables and libraries are installed in: $INSTALL_DIR"
+if [ "$TARGET" != "base" ]; then
+    echo "New version: $LABEL"
+fi

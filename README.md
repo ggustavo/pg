@@ -1,19 +1,22 @@
-# Performance Comparison Dashboard - PostgreSQL 19 (Base vs New)
+# Performance Comparison Dashboard - PostgreSQL 19 (Base vs named versions)
 
-This repository contains a complete infrastructure to compile, configure, run, and compare the performance of PostgreSQL between **PG19_BASE** (port 5432, clean baseline) and **PG19_NEW** (port 5433, custom modified versions) under classic OLTP and OLAP workloads (`tpcc`, `tpch`, `ycsb`) using **CMU Benchbase**.
+This repository contains a complete infrastructure to compile, configure, run, and compare the performance of PostgreSQL between **PG19_BASE** (port 5432, clean baseline) and **named versions** of new approaches (port 5433) under classic OLTP and OLAP workloads (`tpcc`, `tpch`, `ycsb`) using **CMU Benchbase**.
 
 The results are visualized in an interactive, side-by-side dashboard that analyzes transaction throughput and database internals (buffer cache hit ratios, `pg_stat_io` breakdowns, bgwriter activity, and query execution parameters).
 
 ---
 
-## 📂 Project Architecture & Git Branches
+## 📂 Project Architecture
 
-The main repository contains the helper scripts and the visualization dashboard. The core PostgreSQL 19 code (`REL_19_STABLE`) resides inside the `PG19_BASE` and `PG19_NEW` folders, mapped to their respective branches in `ggustavo/postgres`:
+| Path | Content |
+|---|---|
+| `PG19_BASE/` | Untouched PostgreSQL 19 (`REL_19_STABLE`) baseline, port `5432`, data in `PG19_BASE/tmp_install/data` |
+| `PG19_NEW/` | Source workshop only: whatever is checked out here is what the next version is built from |
+| `versions/<name>_YYYY_MM_DD_HH_MM/` | Frozen version: binaries, `version.conf` (runtime parameters) and `version.json` (commit, branch, date) |
+| `data_new/` | Single database cluster for port `5433`, shared by all versions (they must keep the on-disk format) |
+| `benchbase-postgres/results/<workload>/<base or version>/<run date>/` | Results of each run |
 
-1. **`PG19_BASE` (Clean Baseline)**:
-   * Untouched PostgreSQL 19 (`REL_19_STABLE`) baseline running on port `5432`.
-2. **`PG19_NEW` (Development Branch)**:
-   * PostgreSQL 19 (`REL_19_STABLE`) branch running on port `5433` for memory management improvements and experiments.
+The timestamp in a version name is its build time (server clock, UTC). Switching versions needs no branch change: just start the one you want. Only one version can run on port `5433` at a time.
 
 ---
 
@@ -48,16 +51,17 @@ Run the clone script to pull the PostgreSQL source code and CMU Benchbase:
 ./1_clone.sh
 ```
 
-### Step 2: Compile PostgreSQL Instances
-Compile both PostgreSQL versions and install them to local isolated directories (`tmp_install` inside each repository):
+### Step 2: Compile the Baseline and a Version
 ```bash
-# Compile the BASE branch (Installs to PG19_BASE/tmp_install)
+# Compile the baseline (installs to PG19_BASE/tmp_install)
 ./2_compile.sh base
 
-# Compile the NEW branch (Installs to PG19_NEW/tmp_install)
-./2_compile.sh new
+# Compile the code checked out in PG19_NEW as a new version of approach "harx"
+./2_compile.sh harx      # -> versions/harx_2026_12_01_14_30
 ```
-*Tip:* To clean old compilation artifacts before rebuilding, pass the `-c` or `--clean` flag.
+Every version is a full clean build. The parameters in `benchmark_pg_new.conf` are copied into the version at build time; to test other parameters, edit that file and build a new version. Uncommitted source changes are allowed but flagged and saved with the version.
+
+*Warning:* `./2_compile.sh base --clean` deletes the baseline database.
 
 ### Step 3: Build Benchbase
 To build CMU Benchbase:
@@ -82,17 +86,14 @@ To build CMU Benchbase:
 
 Unified shell scripts manage database start and stop actions. The scripts automatically initialize the data cluster, configure default parameters, and set the password for the default `postgres` user.
 
-* **Start a database**:
-  ```bash
-  ./start.sh <port>
-  ```
-  *(e.g., `./start.sh 5432` for BASE, or `./start.sh 5433` for NEW)*
+A `<target>` is `base` (or `5432`), a version name, or `5433` (the version running, else the last one started, else the newest).
 
-* **Stop a database**:
-  ```bash
-  ./stop.sh <port>
-  ```
-  *(e.g., `./stop.sh 5432` for BASE, or `./stop.sh 5433` for NEW)*
+```bash
+./start.sh base
+./start.sh harx_2026_12_01_14_30
+./stop.sh 5433
+./status.sh 5433
+```
 
 ---
 
@@ -111,16 +112,15 @@ Ensure the target database is running, then load the test datasets by specifying
 ./3_benchbase_loader.sh all 5432
 ```
 
-### 2. Run a Benchmark Test
-Run a workload benchmark by specifying the workload name and the port (both arguments are mandatory):
-```bash
-# Run TPC-C on the Base database (Port 5432)
-./4_benchbase_test.sh tpcc 5432
+Loading uses the port; for `5433`, start the wanted version first (the data is shared by all versions).
 
-# Run TPC-C on the New database (Port 5433)
-./4_benchbase_test.sh tpcc 5433
+### 2. Run a Benchmark Test
+```bash
+./4_benchbase_test.sh tpcc base
+./4_benchbase_test.sh tpcc harx_2026_12_01_14_30
+./4_benchbase_test.sh tpcc harx_2026_12_01_14_30 --smoke   # saved in results_smoke/, not shown in the dashboard
 ```
-*Supported workloads:* `tpcc`, `tpch`, `ycsb`.
+*Supported workloads:* `tpcc`, `tpch`, `ycsb`. The script stops, starts and switches the version as needed.
 
 ---
 
@@ -148,7 +148,7 @@ python3 server.py
 Open **`http://localhost:5050/`** in your browser. (The server is configured to run on port `5050` by default to avoid macOS AirPlay Receiver conflicts on port 5000).
 
 ### Features & Displayed Metrics:
-* **Side-by-Side Comparison Panels**: Select runs chronologically by Workload, Database Port, and Timestamp.
+* **Side-by-Side Comparison Panels**: Select runs by Workload, Version (`base` or a named version), and run date; commit and frozen parameters are shown.
 * **Throughput Charts**: Displays overall req/s (thick solid line) and transaction-type throughput (dashed lines, mapped consistently to colors) over time.
 * **Detailed `pg_stat_io` Accordions**: Color-coded, contoured chips showing:
   * **HT (Hit Ratio)** in green (`HT % = (hits / (reads + hits)) * 100`)

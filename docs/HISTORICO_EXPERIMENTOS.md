@@ -1,5 +1,7 @@
 # Diário e Protocolo de Pesquisa — Otimização de Memória PostgreSQL 19
 
+> 01/12: os resultados brutos citados abaixo (`benchbase-postgres/results/`) foram apagados a pedido do usuário. Os ciclos #1 a #4 usaram o modelo antigo (`PG19_NEW` e troca de branch); o modelo atual de versões nomeadas está no `README.md`.
+
 ## Objetivo
 Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG19_NEW`, porta `5433`) em comparação com a baseline intocável (`PG19_BASE`, porta `5432`), reduzindo I/O físico e melhorando throughput e latência em cargas OLAP/OLTP.
 

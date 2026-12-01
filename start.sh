@@ -3,38 +3,34 @@
 # Exit immediately if a command exits with a non-zero status
 set -e
 
-PORT=$1
-
-if [ -z "$PORT" ]; then
-    echo "Usage: $0 <port>"
-    echo "  port: database port (e.g. 5432, 5433)"
-    exit 1
-fi
-
-if [ "$PORT" = "5432" ]; then
-    DB_NAME="PG19_BASE"
-elif [ "$PORT" = "5433" ]; then
-    DB_NAME="PG19_NEW"
-else
-    echo "Error: Unsupported port '$PORT'. Only 5432 and 5433 are supported."
+if [ -z "$1" ]; then
+    echo "Usage: $0 <target>"
+    echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
     exit 1
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-POSTGRES_BIN_DIR="$SCRIPT_DIR/$DB_NAME/tmp_install/bin"
-POSTGRES_DATA_DIR="$SCRIPT_DIR/$DB_NAME/tmp_install/data"
+source "$SCRIPT_DIR/lib_targets.sh"
+resolve_target "$1"
+POSTGRES_BIN_DIR="$BIN_DIR"
+POSTGRES_DATA_DIR="$DATA_DIR"
 
-echo "=== Starting Postgres ($DB_NAME) on port $PORT ==="
+echo "=== Starting Postgres ($LABEL) on port $PORT ==="
 
 # 1. Verify Postgres installation
 if [ ! -d "$POSTGRES_BIN_DIR" ]; then
     echo "Error: Postgres binaries not found at $POSTGRES_BIN_DIR."
-    if [ "$DB_NAME" = "PG19_BASE" ]; then
-        echo "Please run ./2_compile.sh base first."
-    else
-        echo "Please run ./2_compile.sh new first."
-    fi
+    echo "Please run ./2_compile.sh base first."
     exit 1
+fi
+
+# Only one version at a time can use the 5433 data directory
+if [ "$PORT" = "5433" ]; then
+    RUNNING="$(running_version)"
+    if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
+        echo "Error: Port 5433 is running version '$RUNNING'. Stop it first (./stop.sh 5433)."
+        exit 1
+    fi
 fi
 
 # 2. Initialize database cluster if not already done
@@ -52,14 +48,14 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
         echo "Warning: Port $PORT seems to be in use. Postgres start might fail or conflict."
     fi
 
-    # Build runtime options from benchmark_pg.conf (both ports) and
-    # benchmark_pg_new.conf (5433 only). Extra options can be passed via
+    # Build runtime options from benchmark_pg.conf (both ports) and the
+    # parameters frozen with the version (5433 only). Extra options can be passed via
     # the EXTRA_PG_OPTS environment variable (e.g. "-c debug_io_direct=data").
     PG_OPTS="-p $PORT"
     load_conf() {
         local conf_file=$1
         [ -f "$conf_file" ] || return 0
-        echo "Applying runtime parameters from $(basename "$conf_file"):"
+        echo "Applying runtime parameters from ${conf_file#"$SCRIPT_DIR/"}:"
         while IFS= read -r line || [ -n "$line" ]; do
             line="${line%%#*}"
             line="$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
@@ -74,7 +70,7 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
     }
     load_conf "$SCRIPT_DIR/benchmark_pg.conf"
     if [ "$PORT" = "5433" ]; then
-        load_conf "$SCRIPT_DIR/benchmark_pg_new.conf"
+        load_conf "$VERSION_DIR/version.conf"
     fi
     if [ -n "$EXTRA_PG_OPTS" ]; then
         echo "Applying EXTRA_PG_OPTS: $EXTRA_PG_OPTS"
@@ -82,7 +78,12 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
     fi
 
     echo "Starting Postgres server..."
-    "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "$PG_OPTS" -l "$POSTGRES_DATA_DIR/server.log" -w start
+    # 9>&-: the server must not inherit the benchmark lock held by the caller
+    "$POSTGRES_BIN_DIR/pg_ctl" -D "$POSTGRES_DATA_DIR" -o "$PG_OPTS" -l "$POSTGRES_DATA_DIR/server.log" -w start 9>&-
+    if [ "$PORT" = "5433" ]; then
+        echo "$LABEL" > "$RUNNING_FILE"
+        echo "$LABEL" > "$ACTIVE_FILE"
+    fi
     # Wait for the server to accept connections
     sleep 3
     echo "Postgres started successfully!"
@@ -92,5 +93,5 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
         "$POSTGRES_BIN_DIR/psql" -U postgres -p "$PORT" -d postgres -c "ALTER USER postgres PASSWORD 'postgres';"
     fi
 else
-    echo "Postgres ($DB_NAME) is already running."
+    echo "Postgres ($LABEL) is already running."
 fi

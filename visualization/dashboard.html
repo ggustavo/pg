@@ -374,7 +374,7 @@
                     <select id="left-workload" onchange="onWorkloadChange('left')"></select>
                 </div>
                 <div class="selector-group">
-                    <label>Database</label>
+                    <label>Version</label>
                     <select id="left-db" onchange="onDbChange('left')"></select>
                 </div>
                 <div class="selector-group">
@@ -417,6 +417,10 @@
                         <tr>
                             <td style="color:var(--text-muted)"><span class="tooltip" data-tooltip="The number of concurrent emulator threads (or users) executing transactions simultaneously against the databases. Higher terminal counts simulate high-concurrency client workloads, stress-testing lock contention, connection limits, and transaction managers.">Terminals</span></td>
                             <td id="left-config-terminals" style="text-align: right; font-weight: 600;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="color:var(--text-muted); vertical-align: top;">Commit / Parameters</td>
+                            <td id="left-config-version" style="text-align: right; font-weight: 600; font-size: 1.1rem; line-height: 1.4; white-space: pre-line; word-break: break-all;">-</td>
                         </tr>
                         <tr id="left-config-works-row" style="display: none;">
                             <td style="color:var(--text-muted); vertical-align: top;"><span class="tooltip" data-tooltip="The execution scheduler plans. Serial controls if the transactions execute sequentially, rate sets the target requests per second (unlimited if zero), and time specifies the runtime duration in seconds of this workload phase.">Works Schedule</span></td>
@@ -597,7 +601,7 @@
                     <select id="right-workload" onchange="onWorkloadChange('right')"></select>
                 </div>
                 <div class="selector-group">
-                    <label>Database</label>
+                    <label>Version</label>
                     <select id="right-db" onchange="onDbChange('right')"></select>
                 </div>
                 <div class="selector-group">
@@ -640,6 +644,10 @@
                         <tr>
                             <td style="color:var(--text-muted)"><span class="tooltip" data-tooltip="The number of concurrent emulator threads (or users) executing transactions simultaneously against the databases. Higher terminal counts simulate high-concurrency client workloads, stress-testing lock contention, connection limits, and transaction managers.">Terminals</span></td>
                             <td id="right-config-terminals" style="text-align: right; font-weight: 600;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="color:var(--text-muted); vertical-align: top;">Commit / Parameters</td>
+                            <td id="right-config-version" style="text-align: right; font-weight: 600; font-size: 1.1rem; line-height: 1.4; white-space: pre-line; word-break: break-all;">-</td>
                         </tr>
                         <tr id="right-config-works-row" style="display: none;">
                             <td style="color:var(--text-muted); vertical-align: top;"><span class="tooltip" data-tooltip="The execution scheduler plans. Serial controls if the transactions execute sequentially, rate sets the target requests per second (unlimited if zero), and time specifies the runtime duration in seconds of this workload phase.">Works Schedule</span></td>
@@ -859,7 +867,9 @@
             dbSel.innerHTML = '';
 
             if (window.experiments[workload]) {
-                Object.keys(window.experiments[workload]).forEach(db => {
+                // base first, then versions from newest to oldest (name ends in AAAA_MM_DD_HH_MM)
+                const byAge = (a, b) => a === 'base' ? -1 : b === 'base' ? 1 : b.slice(-16).localeCompare(a.slice(-16));
+                Object.keys(window.experiments[workload]).sort(byAge).forEach(db => {
                     const opt = document.createElement('option');
                     opt.value = db;
                     opt.innerText = db;
@@ -925,6 +935,7 @@
 
             // Clear Config XML fields
             document.getElementById(side + '-config-isolation').innerText = '-';
+            document.getElementById(side + '-config-version').innerText = '-';
             document.getElementById(side + '-config-batchsize').innerText = '-';
             document.getElementById(side + '-config-scalefactor').innerText = '-';
             document.getElementById(side + '-config-terminals').innerText = '-';
@@ -951,6 +962,12 @@
         }
 
         function renderData(side, workload, data) {
+            const version = data.version || {};
+            const lines = [];
+            if (version.commit) lines.push(version.commit.slice(0, 10) + (version.dirty ? ' (uncommitted changes)' : ''));
+            Object.entries(version.params || {}).forEach(([k, v]) => lines.push(k + '=' + v));
+            document.getElementById(side + '-config-version').innerText = lines.join('\n') || '-';
+
             // Robust DB metrics selection (workload -> postgres -> first available)
             const dbRecord = (data.db_metrics || []).find(d => d.name === workload) 
                           || (data.db_metrics || []).find(d => d.name === 'postgres')
@@ -1389,15 +1406,13 @@
             initSelectors('left');
             initSelectors('right');
             
-            // Set right side database to New (5433) as default if available
+            // Right side defaults to the newest version, if any
             const rightDb = document.getElementById('right-db');
-            if (rightDb && rightDb.options.length > 1) {
-                for (let i = 0; i < rightDb.options.length; i++) {
-                    if (rightDb.options[i].value.includes('5433')) {
-                        rightDb.selectedIndex = i;
-                        onDbChange('right');
-                        break;
-                    }
+            if (rightDb) {
+                const newest = Array.from(rightDb.options).findIndex(o => o.value && o.value !== 'base');
+                if (newest >= 0) {
+                    rightDb.selectedIndex = newest;
+                    onDbChange('right');
                 }
             }
         }
@@ -1480,7 +1495,7 @@
                 return;
             }
 
-            const title = `Execution Throughput - ${side === 'left' ? 'Base (5432)' : 'New (5433)'}`;
+            const title = `Execution Throughput - ${document.getElementById(side + '-db').value}`;
             const desc = `
                 <div style="width: 100%; height: calc(92vh - 150px); position: relative; margin-top: 15px;">
                     <canvas id="zoom-chart-canvas"></canvas>
