@@ -341,3 +341,38 @@ Otimizar o gerenciamento de memória e buffer manager do **PostgreSQL 19** (`PG1
 - **H6 isolada** (`ebrescf` vs `ebrescf0`): escritas de backend -27,69%, write time -24,98%, p95 -2,76% (dentro do ruído), leituras sem diferença relevante (+0,27%). O efeito vai na direção prevista, mas é insuficiente.
 - **`EXP-05` repetido** (`ebrescf0`, mesmo comportamento): hit +0,81 pp, reads/tx -13,97%, escritas de backend +236,79%, p95 +8,45%, em linha com +0,82 pp, −12,4%, +262% e +8,7% do ciclo anterior.
 - **Limites**: `pg_stat_io` inclui o aquecimento; reads por transação são aproximadas. Causa das escritas síncronas restantes não investigada. Não executados: ablações B1–B4, YCSB-A, TPC-C, TPC-H em benchmark, custo de CPU e TAP.
+
+---
+
+## Diagnóstico EXP-07-EBRES-PREDWRITEBACK (bgwriter guiado pela predição de vítima — triagem YCSB-B)
+
+- **Plano**: `research/plans/EXP-07-EBRES-PREDWRITEBACK.md` (seções 11 e 12 valem para a medição). **Branch**: `exp/ebres-predwb`, commit `3b6f11396f` sobre `4f2e83a6b0`, sem merge.
+- **Versões**: `ebrespw_2026_12_01_11_16` (`ebres_bgwriter_mode=predictive`) e `ebrespw0_2026_12_01_11_18` (`clock`, não medida).
+- **Protocolo novo (pedidos do usuário durante o ciclo)**: sem rodar base nem A/A; referência fixa de 10 rodadas; triagem de 1 rodada. Assinatura do XML `f38f4063`, 300 s e parâmetros do servidor conferidos na rodada.
+- **Corretude (PG-Dev, parcial)**: 0 warnings; `make check` 243/243 e isolation 141/141 nos 3 modos; `pg_buffercache`, `pg_prewarm`, `amcheck`; replay de 1 cliente idêntico entre `ebrescf0`, `ebrespw0` e `ebrespw` com bgwriter desligado; immediate stop durante TPC-C recuperado sem erro (cluster temporário); `data_new` inalterado. Pendente, não pedido após o descarte: estresse `pgbench` 1 MB, paridade TPC-H, smoke TPC-C na `5433`.
+
+Rodada: `results/ycsb/ebrespw_2026_12_01_11_16/2026-12-01_12-06-15`.
+
+| Métrica | Referência (10) | Faixa da referência | Rodada | Diferença | Descarte na triagem | Aceite |
+|---|---|---|---|---|---|---|
+| Acerto no cache (%) | 92,655 | 92,627 a 92,706 | 93,356 | +0,70 pp | < +0,35 pp | ≥ +0,50 pp |
+| Leituras normal por transação | 0,3803 | 0,3654 a 0,3915 | 0,3370 | -11,4% | > +2% | ≤ −5% |
+| p95 (ms) | 1,189 | 1,166 a 1,231 | 1,159 | -2,5% | > +9% | ≤ +3% |
+| Vazão (req/s) | 11.382 | 10.858 a 11.795 | 13.397 | +17,7% | < −12% | ≥ −3% |
+| Escritas de backend | 19.898 | 15.760 a 24.832 | 79.611 | +300,1% | > +125% | ≤ +50% |
+| Escritas de relação por transação | 0,0481 | 0,0462 a 0,0497 | 0,0474 | -1,5% | > +24% | ≤ +10% |
+| p50 (ms) | 0,153 | 0,152 a 0,155 | 0,151 | -1,6% | — | — |
+| Tempo de escrita de backend (ms) | 2.186 | 1.749 a 2.700 | 9.778 | +347,2% | — | — |
+| Escritas do bgwriter | 142.993 | 134.548 a 150.362 | 108.730 | -24,0% | — | — |
+| bgwriter maxwritten_clean | 1.270 | 1.170 a 1.326 | 18 | -98,6% | — | — |
+| Buffers escritos pelo checkpointer | 285 | 247 a 328 | 530 | +85,7% | — | — |
+| Leituras normal (total) | 1.301.024 | 1.208.562 a 1.357.241 | 1.354.569 | +4,1% | — | — |
+| idx_blks_read | 97.627 | 90.725 a 101.581 | 72.110 | -26,1% | — | — |
+| heap_blks_read | 1.229.438 | 1.143.939 a 1.281.750 | 1.308.537 | +6,4% | — | — |
+
+- **Contadores**: despejos probação 1.007.712 / evidência 278.037 / condenadas 98.079; limpos 1.302.616, sujos 81.212 (descartáveis 3.475, protegidas 77.737); escritas do bgwriter por predição 108.730 (por `usage_count=0`: 0); vítimas que sujaram de novo 2.123; idade média na probação 2.620 alocações.
+- **Logs**: 5.708 `ERROR`, todos de serialização; 0 `FATAL`, `PANIC` ou `TRAP`.
+- **Decisão: Descartado na triagem**: escritas de backend +300,1% (limite +125%; por transação +241%). Sem rodadas extras.
+- **Observado**: acerto, leituras por transação e escritas totais por transação ficaram dentro das metas; as escritas síncronas não caíram em relação ao `EXP-05`. 96% dos despejos sujos foram de páginas protegidas; o limpador quase não deixou sujas descartáveis.
+- **Vazão e p95 não são confiáveis nesta rodada**: vazão +17,7%, acima de toda a referência e parecida com a das primeiras rodadas de bateria que ficaram de fora dela (12.949 e 13.324). A triagem é sempre a primeira rodada; causa não verificada. Daqui em diante, vazão e p95 da primeira rodada servem só para descartar, nunca para aprovar.
+- **Não verificado**: causa das escritas síncronas; término dos checkpoints; custo de CPU; controle `ebrespw0`; TPC-C e TPC-H.

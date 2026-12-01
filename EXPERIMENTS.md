@@ -1,21 +1,21 @@
 # Pesquisa de gerenciamento de buffer no PostgreSQL 19: resumo único
 
-Atualizado em 01/12 (EXP-06). Leia este arquivo primeiro. Rodadas, tabelas e validações completas estão em [docs/HISTORICO_EXPERIMENTOS.md](docs/HISTORICO_EXPERIMENTOS.md), a ser consultado só quando necessário.
+Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e validações completas estão em [docs/HISTORICO_EXPERIMENTOS.md](docs/HISTORICO_EXPERIMENTOS.md), a ser consultado só quando necessário.
 
 ## Objetivo e regras de comparação
 - Criar uma nova política de gerenciamento de buffer (linha CLOCK / EBRES / PBM) para artigo. O PostgreSQL é só o motor de validação.
 - Cada experimento parte da base limpa `f8d8ce3e23`, compara com parâmetros idênticos e só acrescenta GUCs (parâmetros) da própria abordagem.
-- Prioridade de carga: `ycsb` > `tpcc` > `tpch` (controle).
+- Cargas (pedido do usuário em 01/12): `ycsb` (B) decide; `tpcc` e `tpch` só para candidato promissor.
 
 ## Estado atual
 | Item | Situação |
 |---|---|
 | Campeão da linhagem do artigo | `EXP-00-AA` (base `f8d8ce3e23`) |
-| Último experimento | `EXP-06-EBRES-CLEANFIRST`, descartado |
+| Último experimento | `EXP-07-EBRES-PREDWRITEBACK`, descartado na triagem |
 | Versões compiladas | `versions/<nome>_AAAA_MM_DD_HH_MM/` (porta `5433`); `PG19_NEW` é só a oficina de código |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados carregados nas duas portas | TPC-H SF=1; YCSB 1154 MB e TPC-C 1040 MB, com `<workload>_clean` |
-| Próximo passo | Pesquisador analisar os números do `EXP-06` |
+| Próximo passo | Pesquisador analisar os números do `EXP-07` |
 
 ## Versões nomeadas (desde 01/12)
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -26,10 +26,26 @@ Atualizado em 01/12 (EXP-06). Leia este arquivo primeiro. Rodadas, tabelas e val
 
 ## Protocolo de medição
 - Comum às duas portas (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
-- Sempre uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock`; rodadas intercaladas (3× `5433`, 2× `5432`); calibração A/A (mesma política nas duas) por carga.
+- Sempre uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock`; a partir do `EXP-07`, comparação com a referência fixa abaixo, com triagem de 1 rodada.
 - Cargas de escrita: restaurar `<workload>_clean` com `STRATEGY FILE_COPY` antes de cada rodada.
 - YCSB-B: `scalefactor=1000`, Zipf 0,99, pesos `95,0,0,5,0,0`, 4 terminais, aquecimento 60 s, medição 300 s. TPC-C: 10 armazéns. Os XML ficam em `benchbase-postgres/config/postgres/`, fora do Git.
-- DiD: diferença na `5433` contra a `5432`, descontada a diferença da A/A. Em teste de duração fixa, olhar também leituras por transação.
+- Até o `EXP-06`: DiD (diferença na `5433` contra a `5432`, descontada a A/A). Desde o `EXP-07`: diferença da versão contra a média da referência fixa. Em teste de duração fixa, olhar também leituras por transação.
+
+## Referência fixa YCSB-B (desde `EXP-07`)
+- Base e A/A não rodam mais (pedido do usuário). Referência: 10 rodadas do mesmo código `f8d8ce3e23`, carga, duração (300 s) e parâmetros registrados idênticos, feitas em 01/12 nos ciclos `EXP-05` e `EXP-06`: 6 de `aa_calib_2026_12_01_04_54` e 4 de `base`, em `benchbase-postgres/results/ycsb/`. Ficou de fora a primeira rodada de cada bateria (`base/2026-12-01_05-59-09` e `base/2026-12-01_08-59-58`), bem mais rápida que as demais. Não apagar.
+- Refazer só com autorização do usuário, se mudar configuração, templates, XML, BenchBase ou máquina. Variação entre dias não medida; sem rodada de controle, uma mudança da máquina pode passar despercebida.
+
+| Métrica | Média | Variação entre rodadas | Descarte imediato na triagem (1 rodada) |
+|---|---|---|---|
+| Acerto no cache | 92,655% | 0,02% | < +0,35 pp |
+| Leituras `normal` por transação | 0,3803 | 2,4% | > +2% |
+| p95 (ms) | 1,189 | 1,8% | > +9% |
+| Vazão (req/s) | 11.382 | 2,9% | < −12% |
+| Escritas de backend `normal` | 19.898 | 14,8% | > +125% |
+| Escritas de relação por transação | 0,0481 | 2,5% | > +24% |
+
+- Só vale rodada com os mesmos parâmetros e tempo: 60 s de aquecimento + 300 s; XML da carga com assinatura `f38f4063` (MD5, 8 primeiros caracteres, sem comentários, sem espaços e com `localhost:PORT`); `shared_buffers=128MB`, `work_mem=4MB`, `debug_io_direct=data`, `io_method=worker`, `effective_io_concurrency=16`, `io_combine_limit=16`, `track_io_timing` e `track_wal_io_timing` ligados. Só mudam os parâmetros da própria abordagem.
+- Triagem: 1 rodada da versão nova. Se nenhum limite acima estourar, mais 2 rodadas e decisão pela média das 3 com os critérios do plano. Vazão e p95 dessa primeira rodada servem só para descartar; para aprovar, valem as rodadas 2 e 3.
 
 ## Experimentos
 | Código | Ideia | Carga | Resultado principal | Decisão |
@@ -44,6 +60,7 @@ Atualizado em 01/12 (EXP-06). Leia este arquivo primeiro. Rodadas, tabelas e val
 | `EXP-05-EBRES-HORIZON` | Expulsa primeiro páginas sem evidência de reuso (`a52b64bf03`) | YCSB-B | Acerto +0,82 pp, leituras `normal` por transação −12,4%, p95 +8,7%, vazão −6,1% (no ruído), escritas de backend +262% (DiD) | Descartado |
 | `EXP-05` ablação A1 | `ebres_sweep` do `EXP-04` com `dirty_penalty=1` (`412db4cb98`) | YCSB-B | Acerto −0,72 pp, leituras por transação +6,9%, p95 +4,8%, escritas de backend +185% (DiD) | Ablação |
 | `EXP-06-EBRES-CLEANFIRST` | `EXP-05` mais preferência por página limpa, adiamento até 4 (`4f2e83a6b0`) | YCSB-B | Acerto +0,83 pp, leituras por transação −16,29%, p95 +5,43%, vazão +0,55%, escritas de backend +147,63% (DiD) | Descartado |
+| `EXP-07-EBRES-PREDWRITEBACK` | Limpador em segundo plano guiado pela predição de vítima (`3b6f11396f`) | YCSB-B, triagem 1 rodada | Contra a referência fixa: acerto +0,70 pp, leituras por transação -11,4%, escritas de backend +300,1%, escritas totais por transação -1,5% | Descartado |
 
 ## O que aprendemos
 - TPC-H serial em 128 MB quase não distingue políticas de substituição (efeito abaixo de 0,5% em dois experimentos).
@@ -55,9 +72,10 @@ Atualizado em 01/12 (EXP-06). Leia este arquivo primeiro. Rodadas, tabelas e val
 - A1: com a penalidade neutra, o `ebres_sweep` ainda perde do CLOCK; pelo critério do plano, a ordem entre páginas com e sem evidência (D2) era um problema.
 - Não rodados no `EXP-04`: YCSB-A, TPC-C, TPC-H de controle, custo de CPU (`pgbench`) e ablações.
 - `EXP-06`: a preferência por limpa reduziu as escritas de backend em 27,69% contra o mesmo código com ela desligada, sem mudar as leituras; ainda longe da base. O controle repetiu o ganho de acerto e a piora de p95 do `EXP-05`.
+- `EXP-07`: 96% dos despejos sujos foram de páginas protegidas; as escritas síncronas ficaram no nível do `EXP-05`.
 
 ## Ideias em aberto
-1. Reduzir o restante das escritas síncronas de backend e o p95 mantendo o ganho de acerto (`EXP-05`/`EXP-06`).
+1. Reduzir as escritas síncronas de backend mantendo o ganho de acerto (`EXP-05` a `EXP-07`).
 2. Ablações do `EXP-05` não rodadas: histórico (`ebres_history_factor=0`), horizonte (0,5 / 2,0), janela (2, 4, 16), `dirty_penalty=2` em escrita.
 3. Medir o limite superior com o ótimo de Belady (MIN) sobre um registro de acessos; exige instrumentação.
 4. Penalizar na expulsão o custo de gravar o WAL (registro de transações), só se a penalidade de escrita der efeito.
