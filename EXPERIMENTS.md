@@ -11,11 +11,11 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | Item | Situação |
 |---|---|
 | Base de comparação | `PG19_BASE`, commit `f8d8ce3e23` |
-| Resultados válidos | nenhum ainda |
+| Resultados válidos | só a referência da base (15 rodadas, 01/12), em "Referência da base" |
 | Versões compiladas | nenhuma; compilar de novo a partir das branches `exp/*` |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
-| Dados de teste | Pacotes congelados em `snapshots/` (a gerar uma única vez pelo Bench-Ops) |
-| Próximo passo | Medir a base nos três workloads; depois, proposta nova do Pesquisador |
+| Dados de teste | 3 pacotes congelados em `snapshots/`, gerados em 01/12 (não recriar sem pedido do usuário) |
+| Próximo passo | Proposta nova do Pesquisador; depois, versão nova contra a referência da base |
 
 ## Versões nomeadas
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -34,7 +34,19 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 - Comparabilidade: o `summary.md` da bateria confere commit, pacote, assinatura do XML, CPUs e parâmetros. Só mudam os parâmetros da própria abordagem.
 
 ## Referência da base
-- **Ainda não existe.** Bateria pedida pelo usuário em 01/12: base, 5 rodadas em YCSB-B, TPC-C e TPC-H, sem rodada de aquecimento (`./5_battery.sh base`). Depois, base não roda de novo sem autorização dele.
+- Bateria de 01/12 (`./5_battery.sh base`): commit `f8d8ce3e23`, 5 rodadas por carga, sem rodada de aquecimento, 176 min, sem `PANIC`/`TRAP`, rodadas comparáveis. Resumo e dados por rodada: `benchbase-postgres/results_batteries/2026-12-01_18-50-24_base/` (`summary.md`, `rounds_metrics.csv`). Base não roda de novo sem autorização do usuário.
+- Pacotes: `data_ycsb_scale_factor_1000` (534,8 MB), `data_tpcc_scale_factor_10` (900,2 MB), `data_tpch_scale_factor_1` (1096,7 MB); SHA-256 e linhas por tabela em `snapshots/*.json`.
+
+| Carga | Vazão média ± desvio (CV) | p95 | Acerto no cache | Leituras de relação (total) | Escritas de relação (total) |
+|---|---|---|---|---|---|
+| YCSB-B | 12890 ± 193 req/s (1,49%) | 1,140 ms | 92,51% | 1525256 | 189805 |
+| TPC-C | 883,6 ± 120 req/s (13,59%) | 9,10 ms | 98,84% | 695013 | 494059 |
+| TPC-H | 0,172 ± 0,003 consultas/s (1,49%) | 11,2 s | 60,67% | 4143873 | 101 |
+
+- Ruído medido: YCSB-B e TPC-H com CV de cerca de 1,5%. TPC-C com CV de 13,6% por causa da rodada 3 (680 req/s, cerca de 25% abaixo das outras; sem a rodada 3 o CV seria de cerca de 4,6%). Causa não investigada; CPU não saturou nessa rodada.
+- Leituras de relação (total) são as estáveis. As "leituras normal (client backend)" variam entre rodadas no TPC-H (CV 17,7%); causa não verificada (possivelmente leituras divididas entre processos de I/O com `io_method=worker`). Contadores incluem os 60 s de aquecimento interno do YCSB e do TPC-C.
+- YCSB e TPC-C usam `TRANSACTION_SERIALIZABLE`: o TPC-C tem centenas de milhares de erros de serialização por rodada (informado pelo Bench-Ops, não conferido por mim). Vale a mesma configuração para base e versões; decisão sobre mantê-la fica com o usuário.
+- A geração do pacote do TPC-H levou 91 min (carga lenta, causa não verificada); o usuário decidiu não corrigir, pois o pacote é gerado uma única vez.
 - Triagem de versões: 1 rodada; descarte imediato se estourar um limite com folga (limites a definir pela variação da referência); senão, mais 2 rodadas e decisão pela média das 3.
 
 ## Experimentos anteriores (não refazer)
@@ -60,7 +72,7 @@ Planos e ideias antigos (incluindo o `EXP-08-PBM-PORT`) estão suspensos.
 - `data/` é descartável: qualquer alteração manual some na próxima rodada.
 
 ## Pendências
-- Gerar os pacotes e rodar a bateria da base (Bench-Ops).
+- Conferir se o ruído do TPC-C (rodada 3) se repete quando houver uma versão nova; não investigar antes.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 
 ## Onde está cada coisa
