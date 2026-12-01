@@ -92,6 +92,7 @@ Atualizado em 01/12 (EXP-07). Leia este arquivo primeiro. Rodadas, tabelas e val
 - Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
 
 ## Pendências
+- CPU dos agentes: limitação aos cores 2 e 3 aplicada só nos processos em execução; se perde ao reiniciar o OpenBot ou a máquina. Falta `CPUAffinity=2 3` no serviço (senha de administrador recusada). Antes de medir, conferir `nproc` = 2 num shell de agente.
 - Refazer a referência e todos os experimentos na nova divisão de CPU (4 vCPUs), quando o usuário pedir. Manter os resultados antigos.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 - Citações clássicas do plano `EXP-04` foram feitas de memória; conferir antes do artigo.
