@@ -12,10 +12,10 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 |---|---|
 | Base de comparação | `PG19_BASE`, commit `f8d8ce3e23` |
 | Resultados válidos | só a referência da base (15 rodadas, 01/12), em "Referência da base" |
-| Versões compiladas | nenhuma |
+| Versões compiladas | `pbm_off_2026_12_02_01_20` e `pbm_all_2026_12_02_01_29` (EXP-08), mais `pbm_rand_2026_12_01_22_54` e `pbm_trace_2026_12_02_00_15` (só smoke); nenhuma medida ainda |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados de teste | 3 pacotes congelados em `snapshots/`, gerados em 01/12 (não recriar sem pedido do usuário) |
-| Próximo passo | Proposta nova do Pesquisador; depois, versão nova contra a referência da base |
+| Próximo passo | YCSB-B de `pbm_off` e `pbm_all` contra a referência da base |
 
 ## Versões nomeadas
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -58,6 +58,8 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 - `data/` é descartável: qualquer alteração manual some na próxima rodada.
 
 ## Pendências
+- `EXP-08-PBM-PORT` (porte do PBM como linha de base, fora da linhagem): plano final em `Shared/research/plans/EXP-08-PBM-PORT.md`; ciclo só com corretude, réplica de decisões (T7) e YCSB-B; nada depende do usuário. Código pronto: ramo `pbm-port` (`56cde70799`, P0–P10 e T7); corretude e réplica de decisões (T7, 100% iguais no YCSB e no TPC-H) aceitas em 02/12. Falta medir `pbm_off` e `pbm_all` no YCSB-B.
+- PostgreSQL 14 / PBM original: **adiado pelo usuário em 01/12**. Nenhuma tarefa com PG14 (builds, porta 5434, pacotes novos, `pgbench`, âncora; saíram do EXP-08). Ideia registrada em `Shared/research/pbm/09-ideia-pg14-originais-adiada.md`.
 - Conferir se o ruído do TPC-C (rodada 3) se repete quando houver uma versão nova; não investigar antes.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 
