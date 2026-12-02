@@ -102,8 +102,8 @@ def main():
         sys.exit("Error: no rounds in rounds.tsv")
 
     lines = [f"# Resumo da bateria `{os.path.basename(os.path.normpath(battery))}`", "",
-             "Os contadores de leitura e escrita incluem os 60 s de aquecimento"
-             " interno do YCSB e do TPC-C; vazão e latência são só do período medido."]
+             "Sem aquecimento (warmup 0, decisão do usuário em 02/12): contadores,"
+             " vazão e latência cobrem a mesma janela medida."]
     table_rows = []
     for workload in dict.fromkeys(r["workload"] for r in rounds):
         selected = [r for r in rounds if r["workload"] == workload]
