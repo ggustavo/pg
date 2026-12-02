@@ -58,6 +58,32 @@ save_server_log() {
     fi
 }
 
+# CPU acumulada de todos os processos "postgres" (utime+stime, em ticks) e instante, para CPU por requisição
+pg_cpu_snapshot() {
+    python3 -I - "$1" "$2" <<'PYEOF'
+import json, os, sys, time
+ticks = 0
+for pid in os.listdir('/proc'):
+    if not pid.isdigit():
+        continue
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            s = f.read()
+    except OSError:
+        continue
+    if s[s.index('(') + 1:s.rindex(')')] != 'postgres':
+        continue
+    fields = s[s.rindex(')') + 2:].split()
+    cpu = int(fields[11]) + int(fields[12])  # utime (campo 14) + stime (campo 15)
+    if int(pid) == int(sys.argv[2]):
+        # postmaster: soma também cutime/cstime (campos 16 e 17), que guardam o CPU dos backends já encerrados
+        cpu += int(fields[13]) + int(fields[14])
+    ticks += cpu
+with open(sys.argv[1], 'w') as f:
+    json.dump({"ticks": ticks, "clk_tck": os.sysconf('SC_CLK_TCK'), "t": time.time()}, f)
+PYEOF
+}
+
 # Em caso de falha: desliga o servidor e guarda o log para investigação
 on_exit() {
     local status=$?
@@ -108,10 +134,28 @@ vmstat 5 > "$RESULTS_DIR/vmstat.log" 2>&1 9>&- &
 VMSTAT_PID=$!
 
 echo "Results will be saved in: $RESULTS_DIR/"
+PM_PID="$(head -n 1 "$DATA_DIR/postmaster.pid")"
+pg_cpu_snapshot "$RESULTS_DIR/pg_cpu_before.json" "$PM_PID"
 run_benchbase "$WORKLOAD" --execute=true -d "$RESULTS_DIR"
+pg_cpu_snapshot "$RESULTS_DIR/pg_cpu_after.json" "$PM_PID"
 
 kill "$VMSTAT_PID" 2>/dev/null || true
 VMSTAT_PID=""
+
+# PBM (só versões com pbm_enabled=on): diagnóstico no fim da medição, antes de desligar.
+# Funções criadas só no cluster descartável data/; falha aqui interrompe a rodada.
+if [ -n "$VERSION_DIR" ] && grep -qE '^[[:space:]]*pbm_enabled[[:space:]]*=[[:space:]]*on' "$VERSION_DIR/version.conf"; then
+    echo ""
+    echo "=== PBM: pbm_stats() e pbm_check_invariants() (fim da medição) ==="
+    "${PSQL[@]}" -d "$WORKLOAD" -q -c "CREATE OR REPLACE FUNCTION pbm_check_invariants() RETURNS int8 LANGUAGE internal AS 'pbm_check_invariants'; CREATE OR REPLACE FUNCTION pbm_stats(OUT name text, OUT value int8) RETURNS SETOF record LANGUAGE internal AS 'pbm_stats';"
+    {
+        echo "# pbm_stats()"
+        "${PSQL[@]}" -d "$WORKLOAD" -At -F$'\t' -c "SELECT name, value FROM pbm_stats();"
+        echo "# pbm_check_invariants()"
+        "${PSQL[@]}" -d "$WORKLOAD" -At -c "SELECT pbm_check_invariants();"
+    } > "$RESULTS_DIR/pbm_stats.txt"
+    cat "$RESULTS_DIR/pbm_stats.txt"
+fi
 
 # Collect shared statistics (not collected natively by Benchbase) and
 # inject them into the *.metrics.json produced by this run.
