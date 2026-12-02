@@ -34,17 +34,14 @@ Atualizado em 01/12. Leia este arquivo primeiro; índice dos experimentos e bate
 - Comparabilidade: o `summary.md` da bateria confere commit, pacote, assinatura do XML, CPUs e parâmetros. Só mudam os parâmetros da própria abordagem.
 
 ## Referência da base
-- Bateria de 01/12 (`./5_battery.sh base`): commit `f8d8ce3e23`, 5 rodadas por carga, sem rodada de aquecimento, 176 min, sem `PANIC`/`TRAP`, rodadas comparáveis. Resumo: `Shared/experiments/tpch/scale_factor_1/ex_2026-12-01_1957_BASE_clock/summary_antigo_make5.md` (as 3 cargas; só o TPC-H tem rodadas em disco); restos (`rounds.tsv`, `rounds_metrics.csv`, `logs/`) em `benchbase-postgres/results_batteries/2026-12-01_18-50-24_base/`. Análise: `Shared/research/analyses/BASE-analise.md`. Base não roda de novo sem autorização do usuário.
+- Bateria de 01/12 (`./5_battery.sh base`): commit `f8d8ce3e23`, sem `PANIC`/`TRAP`. Só o TPC-H ficou (5 rodadas, sem aquecimento): `Shared/experiments/tpch/scale_factor_1/ex_2026-12-01_1957_BASE_clock/` (`summary.md`). Análise: `Shared/research/analyses/BASE-analise.md`. Base não roda de novo sem autorização do usuário.
 - Pacotes: `data_ycsb_scale_factor_1000` (534,8 MB), `data_tpcc_scale_factor_10` (900,2 MB), `data_tpch_scale_factor_1` (1096,7 MB); SHA-256 e linhas por tabela em `snapshots/*.json`.
 
 | Carga | Vazão média ± desvio (CV) | p95 | Acerto no cache | Leituras de relação (total) | Escritas de relação (total) |
 |---|---|---|---|---|---|
-| YCSB-B | 12890 ± 193 req/s (1,49%) | 1,140 ms | 92,51% | 1525256 | 189805 |
-| TPC-C (rodadas 1, 2, 4, 5, 6) | 959,2 ± 66 req/s (6,93%) | 8,44 ms | 99,01% | 697527 | 481111 |
 | TPC-H | 0,172 ± 0,003 consultas/s (1,49%) | 11,2 s | 60,67% | 4143873 | 101 |
 
-- Ruído medido: YCSB-B e TPC-H com CV de cerca de 1,5%. TPC-C com CV de 6,9%, o mais ruidoso.
-- TPC-C: a rodada 3 foi trocada pela rodada 6 (a pedido do usuário; 680 req/s, 25% abaixo das outras, causa desconhecida). A troca elevou a média de 884 para 959 req/s. Com as 6 rodadas, a média seria cerca de 913 req/s e o CV cerca de 14%: ao comparar versões, usar o desvio como margem.
+- Ruído medido: TPC-H com CV de cerca de 1,5%. YCSB-B e TPC-C da base de 01/12 (com aquecimento) foram apagados a pedido do usuário (02/12): não há referência da base para eles; no YCSB-B, usar o braço `pbm_off` de 02/12.
 - Leituras de relação (total) são as estáveis. As "leituras normal (client backend)" variam entre rodadas no TPC-H (CV 17,7%); causa não verificada (possivelmente leituras divididas entre processos de I/O com `io_method=worker`). Contadores incluem os 60 s de aquecimento interno do YCSB e do TPC-C.
 - YCSB e TPC-C usam `TRANSACTION_SERIALIZABLE`: o TPC-C tem centenas de milhares de erros de serialização por rodada (informado pelo Bench-Ops, não conferido por mim). Vale a mesma configuração para base e versões; decisão sobre mantê-la fica com o usuário.
 - A geração do pacote do TPC-H levou 91 min (carga lenta, causa não verificada); o usuário decidiu não corrigir, pois o pacote é gerado uma única vez.
@@ -64,7 +61,6 @@ Atualizado em 01/12. Leia este arquivo primeiro; índice dos experimentos e bate
 - **EXP-08 medição do `EXP-08-PBM-REVIEW-5` (02/12, sem defeito, parecer do Pesquisador na seção "5ª revisão — medição" de `Shared/research/reviews/EXP-08-review-fidelidade.md`)**: PBM − CLOCK (`pbm_all` − `pbm_off`, 3 pares, IC95%). YCSB-B: acerto +0,77 pp, leituras/req −10,6%, escritas de backend/req +219% (política herdada), escritas totais −27,8%, CPU/p95 não detectáveis, vazão só informativa (CV do controle 7,4%). TPC-H: acerto +0,52 pp, vazão −10,7%, CPU/consulta +21%, escritas totais −20%, leituras −1% (abaixo do piso). TPC-H classificado como C: característica provável do baseline (custo de contabilidade do PBM por expulsão, ~5–9 µs, e fim dos anéis); atribuição por `perf` pendente (C1). Pilha de buffers vazios (D1): nada acima dos pisos em YCSB-B nem TPC-H (fica pela fidelidade ao original). Notas: cabeçalho "300 s" do resumo do TPC-H está errado (a rodada é uma passada de 22 consultas, ~126 s); `regression.diffs` do R1 não guardado.
 - Ideia de política nova (ex-`EXP-09-BAC`), retirada do backlog pelo usuário em 02/12 (primeiro entender o PBM): `Shared/research/ideas/IDEIA-politica-BAC.md`. Não repassar.
 - PostgreSQL 14 / PBM original: **adiado pelo usuário em 01/12**. Nenhuma tarefa com PG14 (builds, porta 5434, pacotes novos, `pgbench`, âncora; saíram do EXP-08). Ideia registrada em `Shared/research/ideas/09-ideia-pg14-originais-adiada.md`.
-- Conferir se o ruído do TPC-C (rodada 3) se repete quando houver uma versão nova; não investigar antes.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
 
 ## Onde está cada coisa

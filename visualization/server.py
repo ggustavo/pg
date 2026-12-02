@@ -10,6 +10,7 @@ import socket
 import datetime
 import hmac
 import re
+import sys
 from flask import Flask, jsonify, send_from_directory, make_response, request, Response, session, redirect, url_for
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -423,6 +424,10 @@ def running_version():
 # workload (sem _a/_b) -> versão do braço -> timestamp de início da rodada.
 EXPERIMENTS_ROOT = os.path.join(os.path.dirname(project_root), "experiments")
 
+# Contas do projeto (ORG-02): o painel importa summarize, que importa stats_lib (uma conta só).
+sys.path.insert(0, project_root)
+import summarize as S  # noqa: E402
+
 
 def load_round(root):
     csv_files = [f for f in os.listdir(root) if f.endswith(".results.csv")]
@@ -560,6 +565,60 @@ def control():
 def get_experiments():
     data = compile_experiments_dict()
     response = jsonify(data)
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+# ORG-02: grupos, médias e incerteza. As contas estão em Shared/pg/summarize.py e stats_lib.py.
+@app.route('/groups')
+def groups_page():
+    response = make_response(send_from_directory(script_dir, 'groups.html'))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+def battery_dir_from(caminho):
+    """Pasta da bateria dentro de EXPERIMENTS_ROOT, ou None (fora da raiz ou sem meta.json)."""
+    root = os.path.realpath(EXPERIMENTS_ROOT)
+    target = os.path.realpath(os.path.join(root, caminho or ""))
+    if not target.startswith(root + os.sep) or not os.path.isfile(os.path.join(target, 'meta.json')):
+        return None
+    return target
+
+@app.route('/api/batteries')
+def api_batteries():
+    response = jsonify(S.list_batteries(EXPERIMENTS_ROOT))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+@app.route('/api/battery/<path:caminho>')
+def api_battery(caminho):
+    target = battery_dir_from(caminho)
+    if target is None:
+        return jsonify({"error": "bateria não encontrada"}), 404
+    try:
+        analysis = S.analyze_battery(target)
+    except (ValueError, KeyError, OSError) as e:
+        return jsonify({"error": str(e)}), 422
+    response = jsonify({"path": caminho, "analysis": analysis, "markdown": S.render_markdown(analysis)})
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return response
+
+@app.route('/api/groups', methods=['POST'])
+def api_groups():
+    body = request.get_json(silent=True) or {}
+    spec = body.get('groups')
+    if not isinstance(spec, list) or not spec:
+        return jsonify({"error": "envie 'groups': lista de {name, rounds: [{battery, pos}]}"}), 400
+    for g in spec:
+        for r in g.get('rounds', []) if isinstance(g, dict) else []:
+            resolved = battery_dir_from(r.get('battery', ''))
+            if resolved is None:
+                return jsonify({"error": f"bateria fora de Shared/experiments: {r.get('battery')}"}), 400
+            r['battery'] = resolved
+    try:
+        result = S.compare_groups(spec)
+    except (ValueError, KeyError, OSError, TypeError) as e:
+        return jsonify({"error": str(e)}), 422
+    response = jsonify(result)
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     return response
 

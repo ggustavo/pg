@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resume uma bateria: métricas por rodada, média, desvio-padrão, CV e, se pareada, a análise por par.
+"""Resume uma bateria: análise (dicionário), resumo em Markdown e CSV por rodada.
 
 Uso: python3 summarize.py <pasta_da_bateria> [--out <pasta_de_saida>]
 
@@ -9,9 +9,9 @@ Grava summary.md e rounds_metrics.csv na própria bateria, ou em --out (para con
 existentes sem gravar dentro deles).
 
 Desenho pareado (meta.json: design.type = "paired", design.control = braço controle): análise
-do §M.3 do EXP-08-PBM-REVIEW-2.md. Pares = blocos de duas posições (1,2), (3,4), ...; cada bloco
-tem um braço de cada. d = (tratamento − controle) / controle (acerto: em pontos percentuais);
-D = média dos d; s_d = desvio-padrão dos d; IC95 % = D ± 2,48·s_d (t de Student, 2 g.l.).
+do §M.3 do EXP-08-PBM-REVIEW-2.md. As contas estão em stats_lib.py (uma conta só, ORG-02 O1).
+
+Para o painel: analyze_battery(), list_batteries(), compare_groups() devolvem dados sem texto.
 """
 import csv
 import glob
@@ -21,8 +21,10 @@ import os
 import re
 import statistics
 import sys
+from collections import OrderedDict
 
-T_CRIT = 2.48  # 4,30/√3: t de Student a 95 %, 2 graus de liberdade (3 pares), §M.3
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stats_lib as L  # noqa: E402
 
 METRICS = [
     ("throughput", "Vazão (req/s)"),
@@ -49,11 +51,26 @@ PAIRED_METRICS = [
     ("cpu", "CPU PostgreSQL/req (µs)", "rel", 0.05),
 ]
 
+# Grupos montados à mão (painel): métricas por requisição e colunas gerais
+GROUP_METRICS = [
+    ("thr", "Vazão (req/s)"),
+    ("p95", "p95 (ms)"),
+    ("hit", "Acerto (%)"),
+    ("rel", "Leituras de relação/req"),
+    ("wb", "Escritas de backend/req"),
+    ("wa", "Escritas totais/req"),
+    ("cpu", "CPU PostgreSQL/req (µs)"),
+    ("buffers_clean", "buffers_clean"),
+    ("maxwritten_clean", "maxwritten_clean"),
+]
+
+
+# ----------------------------------------------------------------- leitura das rodadas
 
 def load(pattern):
     files = glob.glob(pattern)
     if len(files) != 1:
-        sys.exit(f"Error: expected one file for {pattern}, found {len(files)}")
+        raise ValueError(f"expected one file for {pattern}, found {len(files)}")
     with open(files[0], encoding="utf-8") as f:
         return json.load(f)
 
@@ -86,7 +103,7 @@ def round_metrics(result_dir):
 
 
 def per_request(result_dir):
-    """Valores por requisição usados na análise pareada (CPU do PostgreSQL vem de pg_cpu_*.json)."""
+    """Valores por requisição (CPU do PostgreSQL vem de pg_cpu_*.json; None se o arquivo não existe)."""
     m = round_metrics(result_dir)
     n = m["requests"]
     cpu = None
@@ -109,8 +126,25 @@ def per_request(result_dir):
     }
 
 
+def pbm_values(result_dir):
+    """Contadores de pbm_stats() (pbm_stats.txt), só nas rodadas com a política ligada; senão None."""
+    path = os.path.join(result_dir, "pbm_stats.txt")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    end = lines.index("# pbm_check_invariants()") if "# pbm_check_invariants()" in lines else len(lines)
+    values = {}
+    for line in lines[1:end]:
+        if "\t" in line:
+            name, value = line.split("\t", 1)
+            if value.lstrip("-").isdigit():
+                values[name] = int(value)
+    return values
+
+
 def extras(result_dir):
-    """Colunas gerais por rodada (resumo do REVIEW-5): bgwriter e pg_stat_io por contexto; PBM só se existir."""
+    """Colunas gerais por rodada (REVIEW-5): bgwriter, pg_stat_io por contexto e PBM, se houver."""
     with open(os.path.join(result_dir, "pg_shared_stats.json"), encoding="utf-8") as f:
         shared = json.load(f)
     bg = shared["psql_pg_stat_bgwriter"][0]
@@ -118,6 +152,7 @@ def extras(result_dir):
     for ctx in ("normal", "bulkread", "bulkwrite", "vacuum"):
         rows = [r for r in shared["pg_stat_io"] if r.get("context") == ctx]  # todos os objetos, como no REVIEW-5
         io[ctx] = {k: sum((r.get(k) or 0) for r in rows) for k in ("reads", "writes", "reuses", "evictions")}
+    pbm = pbm_values(result_dir)
     pbm_inv = None
     pbm_file = os.path.join(result_dir, "pbm_stats.txt")
     if os.path.exists(pbm_file):
@@ -126,7 +161,7 @@ def extras(result_dir):
         if "# pbm_check_invariants()" in lines:
             pbm_inv = int(lines[lines.index("# pbm_check_invariants()") + 1])
     return {"buffers_clean": bg["buffers_clean"], "maxwritten_clean": bg["maxwritten_clean"],
-            "io": io, "pbm_invariants": pbm_inv}
+            "io": io, "pbm_invariants": pbm_inv, "pbm": pbm}
 
 
 def config_md5(result_dir):
@@ -157,6 +192,15 @@ def run_identity(result_dir):
     }
 
 
+def read_round(result_dir):
+    return {
+        "raw": round_metrics(result_dir),
+        "req": per_request(result_dir),
+        "ext": extras(result_dir),
+        "identity": run_identity(result_dir),
+    }
+
+
 def load_rounds(battery):
     """Devolve (meta ou None, lista de rodadas). Cada rodada: group, pos, arm, dir."""
     meta_path = os.path.join(battery, "meta.json")
@@ -181,15 +225,97 @@ def load_rounds(battery):
     return None, rows
 
 
+# ----------------------------------------------------------------- análise (dados, sem texto)
+
+def analyze_pairs(rounds, control, treat):
+    arm_of = {r["pos"]: r["arm"] for r in rounds}
+    req = {r["pos"]: r["req"] for r in rounds}
+    pairs, incomplete = L.make_pairs(arm_of, control)
+    out = {"control": control, "treat": treat, "pairs": pairs, "incomplete": incomplete,
+           "enough": len(pairs) >= 2, "factor": None, "metrics": [], "validity": None, "consolidated": []}
+    if len(pairs) < 2:
+        return out
+    if any(req[p]["cpu"] is None for p in arm_of):
+        raise ValueError("pg_cpu_before/after.json ausente em alguma rodada; a análise pareada precisa do CPU")
+    out["factor"] = L.pair_factor(len(pairs))
+    for key, name, kind, floor in PAIRED_METRICS:
+        ds = []
+        for c, t in pairs:
+            a, b = req[c][key], req[t][key]
+            ds.append((b - a) if kind == "abs" else (b - a) / a)
+        ps = L.pair_summary(ds)
+        detect = None if floor is None else L.detectable(ps["D"], ps["half"], floor)
+        out["metrics"].append({"key": key, "label": name, "kind": kind, "floor": floor, "ds": ds, **ps,
+                               "detect": detect})
+
+    ctrl_pos = sorted(p for p in arm_of if arm_of[p] == control)
+    treat_pos = sorted(p for p in arm_of if arm_of[p] != control)
+    ct = [req[p]["thr"] for p in ctrl_pos]
+    ch = [req[p]["hit"] for p in ctrl_pos]
+    cr = [req[p]["rel"] for p in ctrl_pos]
+    med_t, med_h = statistics.median(ct), statistics.median(ch)
+    contam = [p for p in ctrl_pos if req[p]["thr"] < 0.9 * med_t or abs(req[p]["hit"] - med_h) > 0.2]
+    out["validity"] = {"n": len(ct), "cv_thr": L.cv_pct(ct), "median_thr": med_t, "median_hit": med_h,
+                       "contaminated": contam, "hit_sd": L.sd(ch), "rel_cv": L.cv_pct(cr),
+                       "ctrl_pos": ctrl_pos}
+    for key, name, _kind, _floor in PAIRED_METRICS:
+        c = [req[p][key] for p in ctrl_pos]
+        t = [req[p][key] for p in treat_pos]
+        out["consolidated"].append({
+            "key": key, "label": name,
+            "control": {"mean": statistics.fmean(c), "sd": L.sd(c), "cv": L.cv_pct(c)},
+            "treat": {"mean": statistics.fmean(t), "sd": L.sd(t), "cv": L.cv_pct(t)},
+        })
+    return out
+
+
+def analyze_group(name, selected, paired, control, treat):
+    rounds = [{"pos": r["pos"], "arm": r["arm"], "dir": r["dir"], **read_round(r["dir"])} for r in selected]
+    comp = L.comparability([(r["arm"], r["identity"]) for r in rounds], paired)
+    return {"name": name, "n": len(rounds), "rounds": rounds, "comparability": comp,
+            "metrics": group_metrics(rounds),
+            "pairs": analyze_pairs(rounds, control, treat) if paired else None}
+
+
+def analyze_battery(battery):
+    """Análise completa de uma bateria (o que o summary.md e a tela mostram)."""
+    battery = os.path.normpath(battery)
+    meta, rows = load_rounds(battery)
+    if not rows:
+        raise ValueError("no rounds found in " + battery)
+    design = meta.get("design", {}) if meta else {}
+    paired = design.get("type") == "paired"
+    control = design.get("control") if paired else None
+    treat = None
+    if paired:
+        if control not in meta["arms"]:
+            raise ValueError(f"braço controle '{control}' não está em arms")
+        others = [a for a in meta["arms"] if a != control]
+        if len(others) != 1:
+            raise ValueError("a análise pareada precisa de exatamente dois braços")
+        treat = others[0]
+    groups = OrderedDict()
+    for r in rows:
+        groups.setdefault(r["group"], []).append(r)
+    return {
+        "battery": os.path.basename(battery),
+        "path": battery,
+        "meta": meta,
+        "paired": paired,
+        "control": control,
+        "treat": treat,
+        "order": design.get("order"),
+        "groups": [analyze_group(name, sel, paired, control, treat) for name, sel in groups.items()],
+    }
+
+
+# ----------------------------------------------------------------- texto (summary.md)
+
 def fmt(value):
     # sem separador de milhar, para não confundir vírgula e ponto
     if abs(value) >= 1000 or value == int(value):
         return f"{value:.0f}"
     return f"{value:.3f}"
-
-
-def cv(xs):
-    return 100 * statistics.stdev(xs) / statistics.fmean(xs)
 
 
 def unit(kind):
@@ -198,143 +324,82 @@ def unit(kind):
     return lambda x: f"{100 * x:+.2f}%"
 
 
-def differing_keys(selected, ids, paired):
-    """Chaves que mudam entre rodadas. Pareada: commit e parâmetros só precisam ser iguais dentro de cada braço."""
-    diff = []
-    for key in ids[0]:
-        if paired and key in ("commit", "parâmetros"):
-            by_arm = {}
-            for r, i in zip(selected, ids):
-                by_arm.setdefault(r["arm"], set()).add(i[key])
-            bad = any(len(v) > 1 for v in by_arm.values())
-        else:
-            bad = len({i[key] for i in ids}) > 1
-        if bad:
-            diff.append(key)
-    return diff
-
-
-def comparable_text(selected, ids, paired):
+def comparable_text(comp, paired):
+    first = comp["first"]
     if not paired:
-        items = "; ".join(f"{k} `{v}`" for k, v in ids[0].items() if k != "parâmetros")
+        items = "; ".join(f"{k} `{v}`" for k, v in first.items() if k != "parâmetros")
         return "Rodadas comparáveis: " + items + "; mesmos parâmetros."
-    shared = "; ".join(f"{k} `{v}`" for k, v in ids[0].items() if k not in ("commit", "parâmetros"))
-    commits = {}
-    for r, i in zip(selected, ids):
-        commits.setdefault(r["arm"], i["commit"])
-    per_arm = ", ".join(f"{arm} `{c}`" for arm, c in commits.items())
+    shared = "; ".join(f"{k} `{v}`" for k, v in first.items() if k not in ("commit", "parâmetros"))
+    per_arm = ", ".join(f"{arm} `{c}`" for arm, c in comp["commits"].items())
     return ("Rodadas comparáveis entre os braços: " + shared + f"; commit por braço: {per_arm}; "
             "parâmetros iguais dentro de cada braço.")
 
 
-def make_pairs(selected, control):
-    """Blocos (1,2), (3,4), ... Devolve ([(pos_controle, pos_tratamento)], [blocos incompletos])."""
-    by_pos = {r["pos"]: r for r in selected}
-    pairs, incomplete = [], []
-    for first in range(1, max(by_pos) + 1, 2):
-        a, b = first, first + 1
-        if a not in by_pos or b not in by_pos:
-            incomplete.append((a, b))
-            continue
-        arm_a, arm_b = by_pos[a]["arm"], by_pos[b]["arm"]
-        if arm_a == arm_b:
-            sys.exit(f"Error: bloco ({a},{b}) tem o mesmo braço nas duas posições ({arm_a}).")
-        ctrl, treat = (a, b) if arm_a == control else (b, a)
-        pairs.append((ctrl, treat))
-    return pairs, incomplete
-
-
-def paired_lines(selected, vals, control, treat):
-    arm_of = {r["pos"]: r["arm"] for r in selected}
-    pairs, incomplete = make_pairs(selected, control)
-    lines = ["", "### Pares (§M.3): d = (B − A)/A, acerto em pp; D ± 2,48·s_d", ""]
-    used = ", ".join(f"({c},{t})" for c, t in pairs) or "nenhum"
-    lines.append(f"A = `{control}` (controle), B = `{treat}`. Pares usados: {used}."
+def render_pairs(p):
+    lines = ["", f"### Pares (§M.3): d = (B − A)/A, acerto em pp; D ± {str(p['factor']).replace('.', ',')}·s_d", ""]
+    used = ", ".join(f"({c},{t})" for c, t in p["pairs"]) or "nenhum"
+    incomplete = [tuple(x) for x in p["incomplete"]]
+    lines.append(f"A = `{p['control']}` (controle), B = `{p['treat']}`. Pares usados: {used}."
                  + (f" Blocos incompletos (fora da análise): {incomplete}." if incomplete else ""))
-    if len(pairs) < 2:
+    if not p["enough"]:
         lines.append("Pares insuficientes: são necessários 2 ou mais.")
         return lines
-    if any(vals[p]["cpu"] is None for p in arm_of):
-        sys.exit("Error: pg_cpu_before/after.json ausente em alguma rodada; a análise pareada precisa do CPU.")
-
-    headers = ["Métrica"] + [f"d par {k + 1} ({c},{t})" for k, (c, t) in enumerate(pairs)] \
+    headers = ["Métrica"] + [f"d par {k + 1} ({c},{t})" for k, (c, t) in enumerate(p["pairs"])] \
         + ["D", "s_d", "IC95%", "Piso", "Detectável"]
     lines += ["", "| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
-    for key, name, kind, floor in PAIRED_METRICS:
-        ds = []
-        for c, t in pairs:
-            a, b = vals[c][key], vals[t][key]
-            ds.append((b - a) if kind == "abs" else (b - a) / a)
-        D = statistics.fmean(ds)
-        sd = statistics.stdev(ds)
-        half = T_CRIT * sd
-        u = unit(kind)
-        if floor is None:
-            detect, fl = "—", "—"
+    for m in p["metrics"]:
+        u = unit(m["kind"])
+        if m["floor"] is None:
+            fl, detect = "—", "—"
         else:
-            detect = "sim" if (((D - half > 0) or (D + half < 0)) and abs(D) > floor) else "não"
-            fl = f"{floor:.2f} pp" if kind == "abs" else f"{floor * 100:.0f}%"
-        lines.append(f"| {name} | " + " | ".join(u(d) for d in ds)
-                     + f" | {u(D)} | {u(sd)} | [{u(D - half)} ; {u(D + half)}] | {fl} | {detect} |")
+            fl = f"{m['floor']:.2f} pp" if m["kind"] == "abs" else f"{m['floor'] * 100:.0f}%"
+            detect = "sim" if m["detect"] else "não"
+        lines.append(f"| {m['label']} | " + " | ".join(u(d) for d in m["ds"])
+                     + f" | {u(m['D'])} | {u(m['sd'])} | [{u(m['lo'])} ; {u(m['hi'])}] | {fl} | {detect} |")
 
-    # Validade do controle (§M.4)
-    ctrl_pos = sorted(p for p in arm_of if arm_of[p] == control)
-    ct = [vals[p]["thr"] for p in ctrl_pos]
-    ch = [vals[p]["hit"] for p in ctrl_pos]
-    cr = [vals[p]["rel"] for p in ctrl_pos]
-    med_t, med_h = statistics.median(ct), statistics.median(ch)
-    cv_t = cv(ct)
-    contam = [p for p in ctrl_pos if vals[p]["thr"] < 0.9 * med_t or abs(vals[p]["hit"] - med_h) > 0.2]
-    status = ("normal (≤5%)" if cv_t <= 5 else
-              "alerta (5–10%): vazão só informativa" if cv_t <= 10 else
+    v = p["validity"]
+    status = ("normal (≤5%)" if v["cv_thr"] <= 5 else
+              "alerta (5–10%): vazão só informativa" if v["cv_thr"] <= 10 else
               "instável (>10%): parar e avisar")
     lines += ["", "### Validade do controle (§M.4)", ""]
-    lines.append(f"- CV da vazão do controle ({len(ct)} rodadas): {cv_t:.2f}% → {status}.")
-    lines.append(f"- Pares contaminados (controle com vazão >10% abaixo da mediana {med_t:.3f}, "
+    lines.append(f"- CV da vazão do controle ({v['n']} rodadas): {v['cv_thr']:.2f}% → {status}.")
+    lines.append(f"- Pares contaminados (controle com vazão >10% abaixo da mediana {v['median_thr']:.3f}, "
                  f"ou acerto >0,2 pp da mediana): "
-                 + (", ".join(f"pos {p}" for p in contam) if contam else "nenhum") + ".")
-    lines.append(f"- Acerto do controle: desvio {statistics.stdev(ch):.3f} pp; "
-                 f"leituras/req do controle: CV {cv(cr):.2f}%.")
+                 + (", ".join(f"pos {x}" for x in v["contaminated"]) if v["contaminated"] else "nenhum") + ".")
+    lines.append(f"- Acerto do controle: desvio {v['hit_sd']:.3f} pp; "
+                 f"leituras/req do controle: CV {v['rel_cv']:.2f}%.")
 
-    # Consolidado por braço
-    treat_pos = sorted(p for p in arm_of if arm_of[p] != control)
     lines += ["", "### Consolidado por braço (média ± desvio, CV)", "",
-              f"| Métrica | Controle ({control}) | Tratamento ({treat}) |", "|---|---|---|"]
-    for key, name, _kind, _floor in PAIRED_METRICS:
-        def show(positions):
-            xs = [vals[p][key] for p in positions]
-            return f"{statistics.fmean(xs):.4f} ± {statistics.stdev(xs):.4f} (CV {cv(xs):.2f}%)"
-        lines.append(f"| {name} | {show(ctrl_pos)} | {show(treat_pos)} |")
+              f"| Métrica | Controle ({p['control']}) | Tratamento ({p['treat']}) |", "|---|---|---|"]
+    for c in p["consolidated"]:
+        def show(s):
+            return f"{s['mean']:.4f} ± {s['sd']:.4f} (CV {s['cv']:.2f}%)"
+        lines.append(f"| {c['label']} | {show(c['control'])} | {show(c['treat'])} |")
     return lines
 
 
-def group_section(name, selected, paired, control, treat):
-    """Devolve (linhas do markdown, linhas do csv)."""
-    lines = ["", f"## {name} ({len(selected)} rodadas)", ""]
-    if name.startswith("tpch"):
+def render_group(g, paired):
+    lines = ["", f"## {g['name']} ({g['n']} rodadas)", ""]
+    if g["name"].startswith("tpch"):
         lines += ["Medição: uma passada serial de 22 consultas por rodada.", ""]
-
-    ids = [run_identity(r["dir"]) for r in selected]
-    diff = differing_keys(selected, ids, paired)
-    if diff:
-        lines.append(f"**ATENÇÃO: rodadas não comparáveis. Mudou entre elas: {', '.join(diff)}.**")
+    comp = g["comparability"]
+    if comp["diff"]:
+        lines.append(f"**ATENÇÃO: rodadas não comparáveis. Mudou entre elas: {', '.join(comp['diff'])}.**")
     else:
-        lines.append(comparable_text(selected, ids, paired))
+        lines.append(comparable_text(comp, paired))
 
-    raw = {r["pos"]: round_metrics(r["dir"]) for r in selected}
-    headers = [f"R{r['pos']}" + (f" ({r['arm']})" if r["arm"] else "") for r in selected]
+    rounds = g["rounds"]
+    n = len(rounds)
+    headers = [f"R{r['pos']}" + (f" ({r['arm']})" if r["arm"] else "") for r in rounds]
     lines += ["", "| Métrica | " + " | ".join(headers) + " | Média | Desvio | CV |",
-              "|---|" + "---|" * (len(selected) + 3)]
+              "|---|" + "---|" * (n + 3)]
     for key, label in METRICS:
-        series = [raw[r["pos"]][key] for r in selected]
+        series = [r["raw"][key] for r in rounds]
         mean = statistics.fmean(series)
-        stdev = statistics.stdev(series) if len(series) > 1 else 0
+        stdev = statistics.stdev(series) if n > 1 else 0
         cvs = f"{100 * stdev / mean:.2f}%" if mean else "-"
         lines.append(f"| {label} | " + " | ".join(fmt(x) for x in series)
                      + f" | {fmt(mean)} | {fmt(stdev)} | {cvs} |")
-
-    req = {r["pos"]: per_request(r["dir"]) for r in selected}
-    ext = {r["pos"]: extras(r["dir"]) for r in selected}
 
     def cell(value, spec):
         return "—" if value is None else format(value, spec)
@@ -343,32 +408,207 @@ def group_section(name, selected, paired, control, treat):
               "| Rodada | Acerto (%) | Leit. rel./req | Escr. backend/req | Escr. totais/req | CPU µs/req "
               "| buffers_clean | maxwritten_clean | pbm_check |",
               "|---|---|---|---|---|---|---|---|---|"]
-    for r in selected:
-        p = r["pos"]
-        q, e = req[p], ext[p]
-        lines.append(f"| {headers[selected.index(r)]} | {cell(q['hit'], '.3f')} | {cell(q['rel'], '.4f')} "
+    for h, r in zip(headers, rounds):
+        q, e = r["req"], r["ext"]
+        lines.append(f"| {h} | {cell(q['hit'], '.3f')} | {cell(q['rel'], '.4f')} "
                      f"| {cell(q['wb'], '.5f')} | {cell(q['wa'], '.5f')} | {cell(q['cpu'], '.1f')} "
                      f"| {e['buffers_clean']} | {e['maxwritten_clean']} | {cell(e['pbm_invariants'], 'd')} |")
     lines += ["", "### pg_stat_io por contexto (todos os objetos): reads/writes/reuses/evictions", "",
               "| Rodada | normal | bulkread | bulkwrite | vacuum |", "|---|---|---|---|---|"]
-    for r in selected:
-        io = ext[r["pos"]]["io"]
+    for h, r in zip(headers, rounds):
+        io = r["ext"]["io"]
         f_ = lambda c: "/".join(str(io[c][k]) for k in ("reads", "writes", "reuses", "evictions"))
-        lines.append(f"| {headers[selected.index(r)]} | {f_('normal')} | {f_('bulkread')} | "
-                     f"{f_('bulkwrite')} | {f_('vacuum')} |")
+        lines.append(f"| {h} | {f_('normal')} | {f_('bulkread')} | {f_('bulkwrite')} | {f_('vacuum')} |")
 
-    if paired:
-        lines += paired_lines(selected, req, control, treat)
-    csv_rows = []
-    for r in selected:
-        row = {"group": name, "pos": r["pos"], "arm": r["arm"] or "", "dir": r["dir"], **raw[r["pos"]]}
-        row.update({f"req_{k}": v for k, v in req[r["pos"]].items()})
-        e = ext[r["pos"]]
-        row.update({"buffers_clean": e["buffers_clean"], "maxwritten_clean": e["maxwritten_clean"],
-                    "pbm_invariants": e["pbm_invariants"]})
-        row.update({f"io_{ctx}_{k}": v for ctx, d in e["io"].items() for k, v in d.items()})
-        csv_rows.append(row)
-    return lines, csv_rows
+    if g["pairs"] is not None:
+        lines += render_pairs(g["pairs"])
+    return lines
+
+
+def render_markdown(a):
+    lines = [f"# Resumo da bateria `{a['battery']}`", ""]
+    if a["paired"]:
+        lines.append(f"Desenho pareado, ordem {a['order']}, controle A = `{a['control']}`, "
+                     f"tratamento B = `{a['treat']}`.")
+    lines.append("Sem aquecimento (decisão do usuário em 02/12): vazão, latência e contadores cobrem "
+                 "a mesma medição.")
+    for g in a["groups"]:
+        lines += render_group(g, a["paired"])
+    return "\n".join(lines) + "\n"
+
+
+def csv_rows(a):
+    rows = []
+    for g in a["groups"]:
+        for r in g["rounds"]:
+            e = r["ext"]
+            row = {"group": g["name"], "pos": r["pos"], "arm": r["arm"] or "", "dir": r["dir"], **r["raw"]}
+            row.update({f"req_{k}": v for k, v in r["req"].items()})
+            row.update({"buffers_clean": e["buffers_clean"], "maxwritten_clean": e["maxwritten_clean"],
+                        "pbm_invariants": e["pbm_invariants"]})
+            row.update({f"io_{ctx}_{k}": v for ctx, d in e["io"].items() for k, v in d.items()})
+            rows.append(row)
+    return rows
+
+
+# ----------------------------------------------------------------- painel: listas e grupos à mão
+
+def list_batteries(experiments_root):
+    """P1: uma linha por bateria, lida dos meta.json (não recalcula nada)."""
+    out = []
+    for dirpath, _dirs, files in os.walk(experiments_root):
+        if "meta.json" not in files:
+            continue
+        try:
+            with open(os.path.join(dirpath, "meta.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            continue
+        rel = os.path.relpath(dirpath, experiments_root)
+        bench = meta.get("workload", {}).get("benchmark")
+        out.append({
+            "path": rel.replace(os.sep, "/"),
+            "benchmark": bench,
+            "scale_factor": meta.get("workload", {}).get("scale_factor"),
+            "battery": meta.get("battery"),
+            "experiment_id": meta.get("experiment_id"),
+            "purpose": meta.get("purpose"),
+            "decision": meta.get("decision"),
+            "design": (meta.get("design") or {}).get("type"),
+            "control": (meta.get("design") or {}).get("control"),
+            "order": (meta.get("design") or {}).get("order"),
+            "arms": {k: v.get("version") for k, v in meta.get("arms", {}).items()},
+            "n_rounds": sum(1 for r in meta.get("rounds", []) if r.get("status", "ok") == "ok"),
+            "start": min((r["start"] for r in meta.get("rounds", []) if r.get("start")), default=None),
+        })
+    out.sort(key=lambda b: (b["benchmark"] or "", b["scale_factor"] or 0, b["path"]))
+    return out
+
+
+def resolve_round(battery_dir, pos):
+    """Uma rodada (bateria + posição) com o que o grupo precisa saber: benchmark, escala, braço e versão."""
+    with open(os.path.join(battery_dir, "meta.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    for r in meta.get("rounds", []):
+        if r["pos"] == pos and r.get("status", "ok") == "ok":
+            arm = meta["arms"][r["arm"]]
+            return {"battery": os.path.basename(battery_dir), "battery_path": battery_dir, "pos": pos,
+                    "arm": r["arm"], "version": arm.get("version"), "dir": os.path.normpath(os.path.join(battery_dir, r["dir"])),
+                    "benchmark": meta["workload"]["benchmark"], "scale_factor": meta["workload"]["scale_factor"],
+                    "start": r.get("start")}
+    raise ValueError(f"rodada {pos} não encontrada em {battery_dir}")
+
+
+def flat_metrics(round_data):
+    """Métricas de uma rodada com nomes únicos (inclui os contadores do PBM, se a rodada os tem)."""
+    req, ext = round_data["req"], round_data["ext"]
+    m = {"thr": req["thr"], "p95": req["p95"], "hit": req["hit"], "rel": req["rel"], "wb": req["wb"],
+         "wa": req["wa"], "cpu": req["cpu"], "buffers_clean": ext["buffers_clean"],
+         "maxwritten_clean": ext["maxwritten_clean"]}
+    for k, v in (ext.get("pbm") or {}).items():
+        m[f"pbm:{k}"] = v
+    return m
+
+
+def group_metrics(rounds_data):
+    """Média, desvio, CV e IC95 % de cada métrica do grupo (uma lista de rodadas lidas por read_round)."""
+    flats = [flat_metrics(x) for x in rounds_data]
+    keys = [k for k in flats[0] if all(f.get(k) is not None for f in flats)] if flats else []
+    metrics = []
+    for k in keys:
+        series = [f[k] for f in flats]
+        metrics.append({"key": k, "label": dict(GROUP_METRICS).get(k, k), "values": series, **L.mean_ci(series)})
+    return metrics
+
+
+def compare_groups(spec):
+    """P3: grupos à mão. spec = [{"name": str, "rounds": [{"battery": <pasta>, "pos": n}, ...]}, ...].
+
+    Devolve, por grupo, média/desvio/CV/IC95 % e n; por par de grupos, a diferença de médias com
+    IC de Welch (não pareado). Mesmo benchmark e escala em todas as rodadas (ycsb_a ≠ ycsb_b).
+    """
+    if len(spec) < 2:
+        raise ValueError("são necessários 2 grupos ou mais")
+    resolved = {}
+    for g in spec:
+        if not g.get("rounds"):
+            raise ValueError(f"grupo '{g.get('name')}' sem rodadas")
+        resolved[g["name"]] = [resolve_round(r["battery"], int(r["pos"])) for r in g["rounds"]]
+    all_rounds = [r for rs in resolved.values() for r in rs]
+    bench = {(r["benchmark"], r["scale_factor"]) for r in all_rounds}
+    if len(bench) != 1:
+        raise ValueError(f"grupos misturam benchmark/escala: {sorted(map(str, bench))}")
+    data = {}
+    for name, rs in resolved.items():
+        data[name] = [{"round": r, **read_round(r["dir"])} for r in rs]
+
+    warnings = []
+    groups_out = []
+    for name, items in data.items():
+        comp = L.comparability([(x["round"]["arm"], x["identity"]) for x in items], paired=False)
+        metrics = group_metrics(items)
+        if comp["diff"]:
+            warnings.append(f"grupo '{name}': rodadas não comparáveis, mudou entre elas: {', '.join(comp['diff'])}")
+        groups_out.append({"name": name, "n": len(items), "comparable": comp["comparable"],
+                           "diff": comp["diff"], "commits": comp["commits"], "identity": comp["first"],
+                           "rounds": [{"battery": x["round"]["battery"], "pos": x["round"]["pos"],
+                                       "arm": x["round"]["arm"], "version": x["round"]["version"],
+                                       "start": x["round"]["start"]} for x in items],
+                           "metrics": metrics})
+
+    comparisons = []
+    names = [g["name"] for g in groups_out]
+    for i in range(len(groups_out)):
+        for j in range(i + 1, len(groups_out)):
+            ga, gb = groups_out[i], groups_out[j]
+            ia, ib = data[ga["name"]][0]["identity"], data[gb["name"]][0]["identity"]
+            cross = [k for k in ia if k in ("pacote", "sha256 do pacote", "XML da carga (md5)", "CPUs") and ia[k] != ib[k]]
+            versions = [k for k in ("commit", "parâmetros") if ia[k] != ib[k]]
+            if cross:
+                warnings.append(f"'{ga['name']}' × '{gb['name']}': dados diferentes ({', '.join(cross)}): não comparar")
+            if versions:
+                warnings.append(f"'{ga['name']}' × '{gb['name']}': versões diferentes ({', '.join(versions)}), "
+                                "a diferença é entre versões")
+            fa = {m["key"]: m for m in ga["metrics"]}
+            fb = {m["key"]: m for m in gb["metrics"]}
+            rows = []
+            for k in fa:
+                if k not in fb:
+                    continue
+                if ga["n"] < 2 or gb["n"] < 2:
+                    rows.append({"key": k, "label": fa[k]["label"], "diff": None, "lo": None, "hi": None,
+                                 "df": None, "significant": None, "reason": "precisa de 2 rodadas em cada grupo"})
+                    continue
+                w = L.welch([float(x) for x in fa[k]["values"]], [float(x) for x in fb[k]["values"]])
+                rel = (100.0 * w["diff"] / w["mean_a"]) if w["mean_a"] else None
+                rows.append({"key": k, "label": fa[k]["label"], "diff": w["diff"], "lo": w["lo"], "hi": w["hi"],
+                             "df": w["df"], "rel_pct": rel,
+                             "significant": (w["lo"] > 0) or (w["hi"] < 0), "reason": None})
+            comparable = not cross and ga["comparable"] and gb["comparable"]
+            comparisons.append({"a": ga["name"], "b": gb["name"], "paired": False, "comparable": comparable,
+                                "versoes": versions, "dados": cross,
+                                "aviso": "não pareado: comparação grosseira", "metrics": rows})
+    if any(not g["comparable"] for g in groups_out):
+        warnings.append("há grupo com rodadas não comparáveis: a comparação não vale")
+    return {"benchmark": all_rounds[0]["benchmark"], "scale_factor": all_rounds[0]["scale_factor"],
+            "groups": groups_out, "comparisons": comparisons, "warnings": warnings,
+            "names": names}
+
+
+# ----------------------------------------------------------------- CLI (summary.md, rounds_metrics.csv)
+
+def write_outputs(battery, out_dir=None):
+    a = analyze_battery(battery)
+    target = out_dir or battery
+    os.makedirs(target, exist_ok=True)
+    rows = csv_rows(a)
+    with open(os.path.join(target, "rounds_metrics.csv"), "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+    with open(os.path.join(target, "summary.md"), "w", encoding="utf-8") as f:
+        f.write(render_markdown(a))
+    return os.path.join(target, "summary.md")
 
 
 def main():
@@ -382,48 +622,11 @@ def main():
         del args[i:i + 2]
     if len(args) != 1:
         sys.exit(__doc__)
-    battery = os.path.normpath(args[0])
-
-    meta, rows = load_rounds(battery)
-    if not rows:
-        sys.exit("Error: no rounds found in " + battery)
-    design = meta.get("design", {}) if meta else {}
-    paired = design.get("type") == "paired"
-    control = design.get("control") if paired else None
-    treat = None
-    if paired:
-        if control not in meta["arms"]:
-            sys.exit(f"Error: braço controle '{control}' não está em arms.")
-        others = [a for a in meta["arms"] if a != control]
-        if len(others) != 1:
-            sys.exit("Error: a análise pareada precisa de exatamente dois braços.")
-        treat = others[0]
-
-    lines = [f"# Resumo da bateria `{os.path.basename(battery)}`", ""]
-    if paired:
-        lines.append(f"Desenho pareado, ordem {design.get('order')}, controle A = `{control}`, "
-                     f"tratamento B = `{treat}`.")
-    lines.append("Sem aquecimento (decisão do usuário em 02/12): vazão, latência e contadores cobrem "
-                 "a mesma medição.")
-
-    groups = {}
-    for r in rows:
-        groups.setdefault(r["group"], []).append(r)
-    all_csv = []
-    for name, selected in groups.items():
-        section, csv_rows = group_section(name, selected, paired, control, treat)
-        lines += section
-        all_csv += csv_rows
-
-    target = out_dir or battery
-    os.makedirs(target, exist_ok=True)
-    with open(os.path.join(target, "rounds_metrics.csv"), "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(all_csv[0].keys()))
-        writer.writeheader()
-        writer.writerows(all_csv)
-    with open(os.path.join(target, "summary.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    print("Summary written to", os.path.join(target, "summary.md"))
+    try:
+        path = write_outputs(os.path.normpath(args[0]), out_dir)
+    except (ValueError, KeyError) as e:
+        sys.exit(f"Error: {e}")
+    print("Summary written to", path)
 
 
 if __name__ == "__main__":
