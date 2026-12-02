@@ -157,8 +157,8 @@ if [ -n "$VERSION_DIR" ] && grep -qE '^[[:space:]]*pbm_enabled[[:space:]]*=[[:sp
     # usagecount dos buffers (pg_buffercache), se a extensão existir no binário; falha aqui não interrompe a rodada
     if "${PSQL[@]}" -d "$WORKLOAD" -q -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" 2>/dev/null; then
         {
-            echo "# pg_buffercache: usagecount_max, buffers_com_usagecount_gt1, buffers_validos"
-            "${PSQL[@]}" -d "$WORKLOAD" -At -F$'\t' -c "SELECT max(usagecount), count(*) FILTER (WHERE usagecount > 1), count(*) FILTER (WHERE relfilenode IS NOT NULL) FROM pg_buffercache;"
+            echo "# pg_buffercache: usagecount_max, buffers_com_usagecount_gt1, buffers_validos, buffers_total"
+            "${PSQL[@]}" -d "$WORKLOAD" -At -F$'\t' -c "SELECT max(usagecount), count(*) FILTER (WHERE usagecount > 1), count(*) FILTER (WHERE relfilenode IS NOT NULL), count(*) FROM pg_buffercache;"
         } >> "$RESULTS_DIR/pbm_stats.txt"
     fi
     cat "$RESULTS_DIR/pbm_stats.txt"
