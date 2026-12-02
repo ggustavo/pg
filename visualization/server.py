@@ -418,73 +418,83 @@ def running_version():
     except OSError:
         return None
 
+# Resultados oficiais: Shared/experiments/<benchmark>/scale_factor_<x>/ex_<...>/ (ORG-01).
+# Cada bateria tem meta.json; cada rodada está em raw/<pos>_<braço>/ e entra como
+# workload (sem _a/_b) -> versão do braço -> timestamp de início da rodada.
+EXPERIMENTS_ROOT = os.path.join(os.path.dirname(project_root), "experiments")
+
+
+def load_round(root):
+    csv_files = [f for f in os.listdir(root) if f.endswith(".results.csv")]
+    if len(csv_files) != 1:
+        return None
+    csv_path = os.path.join(root, csv_files[0])
+    prefix = csv_path[:-12]
+    summary_path = prefix + ".summary.json"
+    metrics_path = prefix + ".metrics.json"
+    config_path = prefix + ".config.xml"
+    params_path = prefix + ".params.json"
+
+    overall_time_series = parse_csv(csv_path)
+
+    tx_time_series = {}
+    prefix_basename = os.path.basename(prefix)
+    for f in os.listdir(root):
+        if f.startswith(prefix_basename + ".results.") and f.endswith(".csv") and not f.endswith(".results.csv"):
+            tx_name = f[len(prefix_basename) + 9 : -4]
+            tx_time_series[tx_name] = parse_csv(os.path.join(root, f))
+
+    db_metrics, table_metrics, bgwriter, pg_stat_io = parse_metrics(metrics_path)
+
+    summary = {}
+    if os.path.exists(summary_path):
+        with open(summary_path, 'r') as f:
+            try:
+                summary = json.load(f)
+            except:
+                pass
+
+    return {
+        "summary": summary,
+        "time_series": {
+            "overall": overall_time_series,
+            "transactions": tx_time_series
+        },
+        "db_metrics": db_metrics,
+        "table_metrics": table_metrics,
+        "bgwriter": bgwriter,
+        "pg_stat_io": pg_stat_io,
+        "config": parse_config_xml(config_path),
+        "db_params": parse_params_json(params_path),
+        "version": read_json(os.path.join(root, "version.json"))
+    }
+
+
 def compile_experiments_dict():
-    results_root = os.path.join(project_root, "benchbase-postgres", "results")
     experiments = {}
-    
-    if not os.path.exists(results_root):
+    if not os.path.isdir(EXPERIMENTS_ROOT):
         return experiments
- 
-    for root, dirs, files in os.walk(results_root):
-        for file in files:
-            if file.endswith(".results.csv"):
-                csv_path = os.path.join(root, file)
-                rel_path = os.path.relpath(root, results_root)
-                parts = rel_path.split(os.sep)
-                
-                # results/<workload>/<base | version>/<timestamp>
-                if len(parts) != 3:
-                    continue
-                workload, db_name, timestamp = parts
- 
-                prefix = csv_path[:-12]
-                summary_path = prefix + ".summary.json"
-                metrics_path = prefix + ".metrics.json"
-                config_path = prefix + ".config.xml"
-                params_path = prefix + ".params.json"
- 
-                overall_time_series = parse_csv(csv_path)
-                
-                tx_time_series = {}
-                prefix_basename = os.path.basename(prefix)
-                for f in os.listdir(root):
-                    if f.startswith(prefix_basename + ".results.") and f.endswith(".csv") and not f.endswith(".results.csv"):
-                        tx_name = f[len(prefix_basename) + 9 : -4]
-                        tx_csv_path = os.path.join(root, f)
-                        tx_time_series[tx_name] = parse_csv(tx_csv_path)
- 
-                db_metrics, table_metrics, bgwriter, pg_stat_io = parse_metrics(metrics_path)
-                
-                summary = {}
-                if os.path.exists(summary_path):
-                    with open(summary_path, 'r') as f:
-                        try:
-                            summary = json.load(f)
-                        except:
-                            pass
- 
-                if workload not in experiments:
-                    experiments[workload] = {}
-                if db_name not in experiments[workload]:
-                    experiments[workload][db_name] = {}
-                    
-                config_xml_data = parse_config_xml(config_path)
-                db_params_data = parse_params_json(params_path)
- 
-                experiments[workload][db_name][timestamp] = {
-                    "summary": summary,
-                    "time_series": {
-                        "overall": overall_time_series,
-                        "transactions": tx_time_series
-                    },
-                    "db_metrics": db_metrics,
-                    "table_metrics": table_metrics,
-                    "bgwriter": bgwriter,
-                    "pg_stat_io": pg_stat_io,
-                    "config": config_xml_data,
-                    "db_params": db_params_data,
-                    "version": read_json(os.path.join(root, "version.json"))
-                }
+
+    for battery in sorted(os.walk(EXPERIMENTS_ROOT), key=lambda t: t[0]):
+        battery_dir, _dirs, files = battery
+        if "meta.json" not in files:
+            continue
+        try:
+            with open(os.path.join(battery_dir, "meta.json"), 'r', encoding='utf-8') as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            continue
+        workload = re.sub(r"_[ab]$", "", meta.get("workload", {}).get("benchmark", ""))
+        for rnd in meta.get("rounds", []):
+            if rnd.get("status") != "ok" or not rnd.get("start"):
+                continue
+            arm = meta.get("arms", {}).get(rnd["arm"], {})
+            db_name = arm.get("version") or rnd["arm"]
+            timestamp = datetime.datetime.fromisoformat(rnd["start"]).strftime("%Y-%m-%d_%H-%M-%S")
+            entry = load_round(os.path.normpath(os.path.join(battery_dir, rnd["dir"])))
+            if entry is None:
+                continue
+            experiments.setdefault(workload, {}).setdefault(db_name, {})[timestamp] = entry
     return experiments
 
 @app.route('/login', methods=['GET', 'POST'])

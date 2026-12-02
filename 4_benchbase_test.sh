@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib_targets.sh"
 
 usage() {
-    echo "Usage: $0 <workload> <target> [--smoke|--warmup] [--out <pasta>]"
+    echo "Usage: $0 <workload> <target> [--smoke] [--out <pasta>]"
     echo "  workload: ycsb, tpcc, or tpch"
     echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
     echo "  --out: pasta de destino desta rodada (deve estar vazia ou não existir)"
@@ -24,12 +24,11 @@ RUN_MODE=official; RESULTS_BASE=results; OUT_DIR=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --smoke)  RUN_MODE=smoke;    RESULTS_BASE=results_smoke ;;
-        --warmup) RUN_MODE=warmup;   RESULTS_BASE=results_warmup ;;
         --out)
             [ -n "${2:-}" ] || usage
             OUT_DIR="$(realpath -m "$2")"
             shift ;;
-        *) echo "Error: Invalid option '$1'. Use '--smoke', '--warmup', '--out <pasta>' or nothing for official mode."; exit 1 ;;
+        *) echo "Error: Invalid option '$1'. Use '--smoke', '--out <pasta>' or nothing for official mode (sem aquecimento: não há --warmup)."; exit 1 ;;
     esac
     shift
 done

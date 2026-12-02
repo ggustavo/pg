@@ -15,7 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib_targets.sh"
 
 usage() {
-    echo "Usage: $0 <target> [--rounds N] [--smoke] [--id ID] [--label RÓTULO] [workload...]"
+    echo "Usage: $0 <target> [--rounds N] [--smoke] [--id ID] [--label RÓTULO] [--purpose TXT] [--plan CAMINHO] [workload...]"
     echo "  defaults: --rounds 5, workloads: ycsb tpcc tpch, ID: SEMID, RÓTULO: nome do alvo"
     echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
     echo "  --smoke: só porta 5433; saída em results_smoke/experiments"
@@ -29,6 +29,8 @@ ROUNDS=5
 MODE=official
 EXP_ID=SEMID
 LABEL_ARG=""
+PURPOSE=""
+PLAN=""
 WORKLOADS=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -36,6 +38,8 @@ while [ $# -gt 0 ]; do
         --smoke)  MODE=smoke; shift ;;
         --id)     [ -n "${2:-}" ] || usage; EXP_ID=$2; shift 2 ;;
         --label)  [ -n "${2:-}" ] || usage; LABEL_ARG=$2; shift 2 ;;
+        --purpose) [ -n "${2:-}" ] || usage; PURPOSE=$2; shift 2 ;;
+        --plan)    [ -n "${2:-}" ] || usage; PLAN=$2; shift 2 ;;
         --*) usage ;;
         *) check_workload "$1"; WORKLOADS+=("$1"); shift ;;
     esac
@@ -67,11 +71,13 @@ for w in "${WORKLOADS[@]}"; do
     BDIR="$(battery_dir_for "$MODE" "$w" "$EXP_ID" "$RLABEL" "$STAMP")"
     if [ -e "$BDIR" ]; then echo "Error: $BDIR já existe. Escolha outro --id ou --label."; exit 1; fi
     mkdir -p "$BDIR/raw"
-    python3 -I "$SCRIPT_DIR/battery_meta.py" init "$BDIR" \
-        --experiment-id "$EXP_ID" --benchmark "$(benchmark_name "$w")" --scale "$(scale_factor "$w")" \
-        --sample-config "$SAMPLE_DIR/sample_${w}_config.xml" \
-        --postgres-cpus "$PG_CPUS" --benchbase-cpus "$BENCH_CPUS" \
-        --design single --arm "$LABEL=$LABEL" > /dev/null
+    INIT_ARGS=(--experiment-id "$EXP_ID" --benchmark "$(benchmark_name "$w")" --scale "$(scale_factor "$w")"
+               --sample-config "$SAMPLE_DIR/sample_${w}_config.xml"
+               --postgres-cpus "$PG_CPUS" --benchbase-cpus "$BENCH_CPUS"
+               --design single --arm "$LABEL=$LABEL")
+    [ -n "$PURPOSE" ] && INIT_ARGS+=(--purpose "$PURPOSE")
+    [ -n "$PLAN" ] && INIT_ARGS+=(--plan "$PLAN")
+    python3 -I "$SCRIPT_DIR/battery_meta.py" init "$BDIR" "${INIT_ARGS[@]}" > /dev/null
 
     echo "=== Battery: $RLABEL | workload: $w | rounds: $ROUNDS | mode: $MODE ==="
     echo "Battery folder: $BDIR"

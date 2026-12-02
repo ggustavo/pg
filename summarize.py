@@ -109,6 +109,26 @@ def per_request(result_dir):
     }
 
 
+def extras(result_dir):
+    """Colunas gerais por rodada (resumo do REVIEW-5): bgwriter e pg_stat_io por contexto; PBM só se existir."""
+    with open(os.path.join(result_dir, "pg_shared_stats.json"), encoding="utf-8") as f:
+        shared = json.load(f)
+    bg = shared["psql_pg_stat_bgwriter"][0]
+    io = {}
+    for ctx in ("normal", "bulkread", "bulkwrite", "vacuum"):
+        rows = [r for r in shared["pg_stat_io"] if r.get("context") == ctx]  # todos os objetos, como no REVIEW-5
+        io[ctx] = {k: sum((r.get(k) or 0) for r in rows) for k in ("reads", "writes", "reuses", "evictions")}
+    pbm_inv = None
+    pbm_file = os.path.join(result_dir, "pbm_stats.txt")
+    if os.path.exists(pbm_file):
+        with open(pbm_file, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        if "# pbm_check_invariants()" in lines:
+            pbm_inv = int(lines[lines.index("# pbm_check_invariants()") + 1])
+    return {"buffers_clean": bg["buffers_clean"], "maxwritten_clean": bg["maxwritten_clean"],
+            "io": io, "pbm_invariants": pbm_inv}
+
+
 def config_md5(result_dir):
     """MD5 do XML da carga, sem comentários, espaços e porta (igual em todas as rodadas do mesmo workload)."""
     config_file = glob.glob(os.path.join(result_dir, "*.config.xml"))[0]
@@ -314,12 +334,39 @@ def group_section(name, selected, paired, control, treat):
                      + f" | {fmt(mean)} | {fmt(stdev)} | {cvs} |")
 
     req = {r["pos"]: per_request(r["dir"]) for r in selected}
+    ext = {r["pos"]: extras(r["dir"]) for r in selected}
+
+    def cell(value, spec):
+        return "—" if value is None else format(value, spec)
+
+    lines += ["", "### Por rodada (colunas gerais)", "",
+              "| Rodada | Acerto (%) | Leit. rel./req | Escr. backend/req | Escr. totais/req | CPU µs/req "
+              "| buffers_clean | maxwritten_clean | pbm_check |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for r in selected:
+        p = r["pos"]
+        q, e = req[p], ext[p]
+        lines.append(f"| {headers[selected.index(r)]} | {cell(q['hit'], '.3f')} | {cell(q['rel'], '.4f')} "
+                     f"| {cell(q['wb'], '.5f')} | {cell(q['wa'], '.5f')} | {cell(q['cpu'], '.1f')} "
+                     f"| {e['buffers_clean']} | {e['maxwritten_clean']} | {cell(e['pbm_invariants'], 'd')} |")
+    lines += ["", "### pg_stat_io por contexto (todos os objetos): reads/writes/reuses/evictions", "",
+              "| Rodada | normal | bulkread | bulkwrite | vacuum |", "|---|---|---|---|---|"]
+    for r in selected:
+        io = ext[r["pos"]]["io"]
+        f_ = lambda c: "/".join(str(io[c][k]) for k in ("reads", "writes", "reuses", "evictions"))
+        lines.append(f"| {headers[selected.index(r)]} | {f_('normal')} | {f_('bulkread')} | "
+                     f"{f_('bulkwrite')} | {f_('vacuum')} |")
+
     if paired:
         lines += paired_lines(selected, req, control, treat)
     csv_rows = []
     for r in selected:
         row = {"group": name, "pos": r["pos"], "arm": r["arm"] or "", "dir": r["dir"], **raw[r["pos"]]}
         row.update({f"req_{k}": v for k, v in req[r["pos"]].items()})
+        e = ext[r["pos"]]
+        row.update({"buffers_clean": e["buffers_clean"], "maxwritten_clean": e["maxwritten_clean"],
+                    "pbm_invariants": e["pbm_invariants"]})
+        row.update({f"io_{ctx}_{k}": v for ctx, d in e["io"].items() for k, v in d.items()})
         csv_rows.append(row)
     return lines, csv_rows
 
