@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Bateria completa de um alvo: N rodadas por workload, cada uma partindo do pacote congelado.
-# Rodadas de aquecimento (descartadas) são opcionais e desligadas por padrão.
-# A trava fica com a bateria do começo ao fim.
+# Bateria de um alvo (um braço) para cada workload: N rodadas, cada uma a partir do pacote congelado.
+# Sem aquecimento (regra do usuário, 01/12). A trava fica com a bateria do começo ao fim.
+#
+# Grava em Shared/experiments (ORG-01 §2), uma pasta por workload:
+#   <benchmark>/scale_factor_<x>/ex_<AAAA-MM-DD>_<HHMM>_<ID>_<rótulo>/
+#     raw/<posição>_<braço>/   tudo o que a rodada gerou (BenchBase, pg_*, log: round.log)
+#     meta.json                 dados da bateria (análise e decisão ficam vazias para o Pesquisador)
+#     summary.md                resumo gerado por summarize.py
+# --smoke: só porta 5433; grava em results_smoke/experiments, nunca em Shared/experiments.
 
 set -e
 
@@ -9,8 +15,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib_targets.sh"
 
 usage() {
-    echo "Usage: $0 <target> [--rounds N] [--warmup N] [workload...]"
-    echo "  defaults: --rounds 5 --warmup 0, workloads: ycsb tpcc tpch"
+    echo "Usage: $0 <target> [--rounds N] [--smoke] [--id ID] [--label RÓTULO] [workload...]"
+    echo "  defaults: --rounds 5, workloads: ycsb tpcc tpch, ID: SEMID, RÓTULO: nome do alvo"
+    echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
+    echo "  --smoke: só porta 5433; saída em results_smoke/experiments"
     exit 1
 }
 
@@ -18,60 +26,74 @@ usage() {
 TARGET=$1
 shift
 ROUNDS=5
-WARMUP=0
+MODE=official
+EXP_ID=SEMID
+LABEL_ARG=""
 WORKLOADS=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --rounds) ROUNDS=$2; shift 2 ;;
-        --warmup) WARMUP=$2; shift 2 ;;
+        --rounds) [ -n "${2:-}" ] || usage; ROUNDS=$2; shift 2 ;;
+        --smoke)  MODE=smoke; shift ;;
+        --id)     [ -n "${2:-}" ] || usage; EXP_ID=$2; shift 2 ;;
+        --label)  [ -n "${2:-}" ] || usage; LABEL_ARG=$2; shift 2 ;;
         --*) usage ;;
         *) check_workload "$1"; WORKLOADS+=("$1"); shift ;;
     esac
 done
-[[ "$ROUNDS" =~ ^[1-9][0-9]*$ ]] && [[ "$WARMUP" =~ ^[0-9]+$ ]] || usage
+[[ "$ROUNDS" =~ ^[1-9][0-9]*$ ]] || usage
 [ ${#WORKLOADS[@]} -gt 0 ] || WORKLOADS=("${ALL_WORKLOADS[@]}")
+valid_name "$EXP_ID" || { echo "Error: --id inválido: '$EXP_ID'"; exit 1; }
 
 resolve_target "$TARGET"
+RLABEL="${LABEL_ARG:-$LABEL}"
+valid_name "$RLABEL" || { echo "Error: --label inválido: '$RLABEL'"; exit 1; }
+if [ "$MODE" = smoke ] && [ "$PORT" != "5433" ]; then
+    echo "Error: --smoke só vale para versões (porta 5433)."
+    exit 1
+fi
+if [ ! -f "$BENCHBASE_DIR/benchbase.jar" ]; then
+    echo "Error: Benchbase installation not found at $BENCHBASE_DIR."
+    exit 1
+fi
+
 acquire_lock
-# Falha antes de começar se faltar algum pacote
 for w in "${WORKLOADS[@]}"; do require_snapshot "$w"; done
 
-BATTERY_DIR="$RESULTS_ROOT/results_batteries/$(date +"%Y-%m-%d_%H-%M-%S")_$LABEL"
-mkdir -p "$BATTERY_DIR/logs"
-ROUNDS_FILE="$BATTERY_DIR/rounds.tsv"
-printf 'workload\tround\tresult_dir\n' > "$ROUNDS_FILE"
-export BENCH_LAST_RUN_FILE="$BATTERY_DIR/.last_run"
-
-echo "=== Battery: $LABEL | workloads: ${WORKLOADS[*]} | warm-up: $WARMUP | valid rounds: $ROUNDS ==="
-echo "Battery folder: $BATTERY_DIR"
-
-run_round() {
-    local workload=$1 round=$2 log="$BATTERY_DIR/logs/$1_$2.log"
-    shift 2
-    echo "$(date +%H:%M:%S) $workload $round ..."
-    rm -f -- "$BENCH_LAST_RUN_FILE"
-    if ! "$SCRIPT_DIR/4_benchbase_test.sh" "$workload" "$LABEL" "$@" > "$log" 2>&1; then
-        echo "FAILED: $workload $round. Battery stopped. Last lines of $log:"
-        tail -n 30 "$log"
-        exit 1
-    fi
-}
+MODE_ARGS=()
+[ "$MODE" = smoke ] && MODE_ARGS=(--smoke)
+STAMP="$(date +%F)_$(date +%H%M)"
 
 for w in "${WORKLOADS[@]}"; do
-    for ((i = 1; i <= WARMUP; i++)); do
-        run_round "$w" "warmup$i" --warmup
-        # Aquecimento não entra nos resultados
-        warm_dir="$(cat "$BENCH_LAST_RUN_FILE")"
-        case "$warm_dir" in
-            "$RESULTS_ROOT/results_warmup/"?*) rm -rf -- "$warm_dir" ;;
-        esac
-    done
-    for ((i = 1; i <= ROUNDS; i++)); do
-        run_round "$w" "round$i"
-        printf '%s\t%s\t%s\n' "$w" "$i" "$(cat "$BENCH_LAST_RUN_FILE")" >> "$ROUNDS_FILE"
-    done
-done
+    BDIR="$(battery_dir_for "$MODE" "$w" "$EXP_ID" "$RLABEL" "$STAMP")"
+    if [ -e "$BDIR" ]; then echo "Error: $BDIR já existe. Escolha outro --id ou --label."; exit 1; fi
+    mkdir -p "$BDIR/raw"
+    python3 -I "$SCRIPT_DIR/battery_meta.py" init "$BDIR" \
+        --experiment-id "$EXP_ID" --benchmark "$(benchmark_name "$w")" --scale "$(scale_factor "$w")" \
+        --sample-config "$SAMPLE_DIR/sample_${w}_config.xml" \
+        --postgres-cpus "$PG_CPUS" --benchbase-cpus "$BENCH_CPUS" \
+        --design single --arm "$LABEL=$LABEL" > /dev/null
 
-rm -f -- "$BENCH_LAST_RUN_FILE"
-python3 -I "$SCRIPT_DIR/summarize.py" "$BATTERY_DIR"
-echo "=== Battery completed: $BATTERY_DIR/summary.md ==="
+    echo "=== Battery: $RLABEL | workload: $w | rounds: $ROUNDS | mode: $MODE ==="
+    echo "Battery folder: $BDIR"
+    mkdir -p "$BDIR/logs"
+    for ((i = 1; i <= ROUNDS; i++)); do
+        RDIR="$BDIR/raw/${i}_${LABEL}"
+        LOG="$BDIR/logs/${i}_${LABEL}.log"
+        START="$(date -Is)"
+        echo "$(date +%H:%M:%S) $w round $i ..."
+        status=ok
+        "$SCRIPT_DIR/4_benchbase_test.sh" "$w" "$LABEL" "${MODE_ARGS[@]}" --out "$RDIR" > "$LOG" 2>&1 || status=failed
+        END="$(date -Is)"
+        [ -d "$RDIR" ] && mv "$LOG" "$RDIR/round.log"
+        python3 -I "$SCRIPT_DIR/battery_meta.py" round "$BDIR" --pos "$i" --arm "$LABEL" --dir "$RDIR" \
+            --start "$START" --end "$END" --status "$status"
+        if [ "$status" = failed ]; then
+            echo "FAILED: $w round $i. Battery stopped. Last lines of the round log:"
+            tail -n 30 "$RDIR/round.log" 2>/dev/null || tail -n 30 "$LOG" 2>/dev/null || true
+            exit 1
+        fi
+    done
+    rmdir "$BDIR/logs" 2>/dev/null || true
+    python3 -I "$SCRIPT_DIR/summarize.py" "$BDIR"
+    echo "=== Battery completed: $BDIR/summary.md ==="
+done

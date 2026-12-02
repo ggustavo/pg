@@ -108,13 +108,26 @@ Stop the server, delete `data/` (data, WAL and log), verify the checksum, extrac
 ./5_battery.sh base                                   # 5 rounds of ycsb, tpcc and tpch
 ./5_battery.sh harx_2026_12_01_14_30 --rounds 3 ycsb  # custom rounds and workloads
 ```
-No warm-up round by default, as every round starts from the same package (`--warmup N` adds discarded rounds). The battery holds the lock from start to end, stops at the first failure and writes mean, standard deviation and coefficient of variation to `summary.md`.
+No warm-up round: every round starts from the same package. The battery holds the lock from start to end, stops at the first failure and writes mean, standard deviation and coefficient of variation to `summary.md`.
+
+Results go to `Shared/experiments/<benchmark>/scale_factor_<x>/ex_<date>_<time>_<ID>_<label>/` (one folder per workload): `raw/<position>_<arm>/` per round, `meta.json` and `summary.md`. Use `--id` and `--label` to name the battery, and `--smoke` for a test run (saved in `results_smoke/experiments/`, never in `Shared/experiments/`).
+```bash
+./5_battery.sh harx_2026_12_01_14_30 --rounds 1 --smoke --id SMOKE --label teste ycsb
+```
+
+### Paired A/B battery
+```bash
+./6_paired.sh pbm_off_2026_12_02_15_06 pbm_all_2026_12_02_15_08 ycsb_b \
+    --order ABBAAB --id EXP08 --label off-vs-all --names off,all
+```
+A is the control, B the treatment. `benchmark` is `ycsb_a`, `ycsb_b`, `tpcc` or `tpch` (for YCSB the mix in the XML must match the name). The summary includes the per-pair analysis (d per pair, D, s_d, IC = D ± 2.48·s_d, floors, control CV, contaminated pairs) of `EXP-08-PBM-REVIEW-2.md` §M.
 
 ### Single round
 ```bash
 ./4_benchbase_test.sh tpcc base
 ./4_benchbase_test.sh tpcc harx_2026_12_01_14_30
 ./4_benchbase_test.sh tpcc harx_2026_12_01_14_30 --smoke   # saved in results_smoke/, not shown in the dashboard
+./4_benchbase_test.sh tpcc harx_2026_12_01_14_30 --out /path/to/folder   # round goes to that folder (must be empty)
 ```
 A round fails if the server log shows `PANIC`, a failed assertion or a process killed by a signal.
 

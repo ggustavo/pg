@@ -24,6 +24,8 @@ ACTIVE_FILE="$VERSIONS_DIR/ACTIVE"
 RUNNING_FILE="$PGDATA_DIR/.running_target"
 LOCK_FILE="/tmp/pg_benchbase_openbot.lock"
 ALL_WORKLOADS=(ycsb tpcc tpch)
+# Resultados oficiais por benchmark e escala: Shared/experiments (ver ORG-01 §2). Smoke vai para results_smoke/experiments.
+EXPERIMENTS_ROOT="${BENCH_EXPERIMENTS_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)/experiments}"
 
 # ---------------------------------------------------------------- trava
 
@@ -155,6 +157,34 @@ snapshot_name() {
     local sf
     sf="$(scale_factor "$1")" || return 1
     echo "data_$1_scale_factor_$sf"
+}
+
+# Nome do benchmark na pasta da bateria (ORG-01 S6): ycsb_a, ycsb_b, tpcc, tpch.
+# Para YCSB, a letra vem da mistura do XML: 95/5 = B, 50/50 = A.
+benchmark_name() {
+    local w=$1 mix r1 _ u4
+    if [ "$w" != ycsb ]; then echo "$w"; return 0; fi
+    mix="$(sed -nE 's|.*<weights>([^<]*)</weights>.*|\1|p' "$SAMPLE_DIR/sample_ycsb_config.xml" | head -n 1)"
+    IFS=, read -r r1 _ _ u4 _ <<< "$mix"
+    if [ "$r1" = 95 ] && [ "$u4" = 5 ]; then echo ycsb_b
+    elif [ "$r1" = 50 ] && [ "$u4" = 50 ]; then echo ycsb_a
+    else echo "Error: mistura YCSB sem nome A/B em sample_ycsb_config.xml: '$mix'" >&2; return 1
+    fi
+}
+
+# Pasta de uma bateria: <raiz>/<benchmark>/scale_factor_<x>/ex_<AAAA-MM-DD>_<HHMM>_<ID>_<rótulo>
+# battery_dir_for <official|smoke> <workload> <ID> <rótulo> <AAAA-MM-DD_HHMM>
+battery_dir_for() {
+    local mode=$1 w=$2 id=$3 label=$4 stamp=$5 root bench sf
+    if [ "$mode" = smoke ]; then root="$RESULTS_ROOT/results_smoke/experiments"; else root="$EXPERIMENTS_ROOT"; fi
+    bench="$(benchmark_name "$w")" || return 1
+    sf="$(scale_factor "$w")" || return 1
+    echo "$root/$bench/scale_factor_$sf/ex_${stamp}_${id}_${label}"
+}
+
+# IDs, rótulos e nomes de braço: letras, números, _, - e . (sem espaço nem barra)
+valid_name() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
 }
 
 require_snapshot() {

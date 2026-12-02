@@ -6,23 +6,33 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib_targets.sh"
 
-WORKLOAD=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-TARGET=$2
-MODE_ARG="${3:-}"
-
-if [ -z "$WORKLOAD" ] || [ -z "$TARGET" ]; then
-    echo "Usage: $0 <workload> <target> [--smoke|--warmup]"
+usage() {
+    echo "Usage: $0 <workload> <target> [--smoke|--warmup] [--out <pasta>]"
     echo "  workload: ycsb, tpcc, or tpch"
     echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
+    echo "  --out: pasta de destino desta rodada (deve estar vazia ou não existir)"
     exit 1
-fi
+}
 
-case "$MODE_ARG" in
-    "")       RUN_MODE=official; RESULTS_BASE=results ;;
-    --smoke)  RUN_MODE=smoke;    RESULTS_BASE=results_smoke ;;
-    --warmup) RUN_MODE=warmup;   RESULTS_BASE=results_warmup ;;
-    *) echo "Error: Invalid option '$MODE_ARG'. Use '--smoke', '--warmup' or omit for official mode."; exit 1 ;;
-esac
+WORKLOAD=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+TARGET=${2:-}
+
+if [ -z "$WORKLOAD" ] || [ -z "$TARGET" ]; then usage; fi
+shift 2
+
+RUN_MODE=official; RESULTS_BASE=results; OUT_DIR=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --smoke)  RUN_MODE=smoke;    RESULTS_BASE=results_smoke ;;
+        --warmup) RUN_MODE=warmup;   RESULTS_BASE=results_warmup ;;
+        --out)
+            [ -n "${2:-}" ] || usage
+            OUT_DIR="$(realpath -m "$2")"
+            shift ;;
+        *) echo "Error: Invalid option '$1'. Use '--smoke', '--warmup', '--out <pasta>' or nothing for official mode."; exit 1 ;;
+    esac
+    shift
+done
 
 check_workload "$WORKLOAD"
 resolve_target "$TARGET"
@@ -49,7 +59,16 @@ echo ""
 export PGPASSWORD=postgres
 PSQL=("$BIN_DIR/psql" -h localhost -p "$PORT" -U postgres -X -v ON_ERROR_STOP=1)
 
-RESULTS_DIR="$RESULTS_ROOT/$RESULTS_BASE/$WORKLOAD/$LABEL/$(date +"%Y-%m-%d_%H-%M-%S")"
+if [ -n "$OUT_DIR" ]; then
+    # Pasta dada pelo chamador (ex.: a bateria): não sobrescreve nada que já exista
+    if [ -n "$(ls -A "$OUT_DIR" 2>/dev/null)" ]; then
+        echo "Error: --out $OUT_DIR já tem arquivos. Não sobrescrevo."
+        exit 1
+    fi
+    RESULTS_DIR="$OUT_DIR"
+else
+    RESULTS_DIR="$RESULTS_ROOT/$RESULTS_BASE/$WORKLOAD/$LABEL/$(date +"%Y-%m-%d_%H-%M-%S")"
+fi
 VMSTAT_PID=""
 
 save_server_log() {
