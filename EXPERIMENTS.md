@@ -11,11 +11,11 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 | Item | Situação |
 |---|---|
 | Base de comparação | `PG19_BASE`, commit `f8d8ce3e23` |
-| Resultados válidos | só a referência da base (15 rodadas, 01/12), em "Referência da base" |
-| Versões compiladas | nenhuma (as de 02/12 foram apagadas por terem código anterior às correções da revisão) |
+| Resultados válidos | referência da base (15 rodadas, 01/12), em "Referência da base"; PBM (02/12): `pbm_off_2026_12_02_04_41` e `pbm_all_2026_12_02_04_43` (12 rodadas), bateria `results_batteries/2026-12-02_06-21-14_PBM_pareado_ABBAAB/summary.md` |
+| Versões compiladas | `pbm_off_2026_12_02_04_41` (`pbm_enabled=off`) e `pbm_all_2026_12_02_04_43` (`pbm_enabled=on`), HEAD `8703af4834` do ramo `pbm-port`, sem cassert |
 | Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
 | Dados de teste | 3 pacotes congelados em `snapshots/`, gerados em 01/12 (não recriar sem pedido do usuário) |
-| Próximo passo | Compilar `pbm_off` e `pbm_all` do HEAD `8703af4834`, smoke e bateria do PBM (YCSB-B pareado, TPC-C e TPC-H em 3 rodadas) |
+| Próximo passo | Loop de revisão do PBM encerrado (02/12, sem defeito). Aguardar o usuário: ablações do PBM, `pbm_bgw` (bgwriter do original, opcional) ou iniciar a abordagem nova do artigo |
 
 ## Versões nomeadas
 - Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
@@ -58,7 +58,7 @@ Atualizado em 01/12. Leia este arquivo primeiro. Os resultados anteriores (máqu
 - `data/` é descartável: qualquer alteração manual some na próxima rodada.
 
 ## Pendências
-- `EXP-08-PBM-PORT` (porte do PBM como linha de base, fora da linhagem): ramo `pbm-port`. Revisões 1 e 2 concluídas em 02/12 (planos `EXP-08-PBM-REVIEW.md` e `-2.md` em `Shared/research/plans/`; evidências em `Shared/research/evidence/`). Liberado para medir em 02/12: HEAD `8703af4834`, nenhum item B falhando (R2-F5, R2-R1/R2/R4, R2-G1); T7 216980 decisões 100% iguais; `make check` cassert 243/243. Medição: YCSB-B pareado `pbm_off`/`pbm_all` (ordem ABBAAB, sem rodar a base) e TPC-C/TPC-H só para detectar bug. A referência de 01/12 serve para checagem grossa (70% de vazão, 5 pp de acerto); a comparação fina usa o pareamento, porque a máquina variou em 02/12 (causa desconhecida).
+- `EXP-08-PBM-PORT` (porte do PBM como linha de base, fora da linhagem): ramo `pbm-port`. Revisões 1 e 2 concluídas em 02/12 (planos `EXP-08-PBM-REVIEW.md` e `-2.md` em `Shared/research/plans/`; evidências em `Shared/research/evidence/`). Liberado para medir em 02/12: HEAD `8703af4834`, nenhum item B falhando (R2-F5, R2-R1/R2/R4, R2-G1); T7 216980 decisões 100% iguais; `make check` cassert 243/243. Medição: YCSB-B pareado `pbm_off`/`pbm_all` (ordem ABBAAB, sem rodar a base) e TPC-C/TPC-H só para detectar bug. **Bateria de 02/12 concluída, sem defeito do porte** (3ª revisão, `EXP-08-PBM-REVIEW-3.md`): YCSB-B pareado `pbm_all`−`pbm_off` (3 pares, IC95%): acerto +0,72 pp, leituras/req −9,3%, escritas de backend/req +194% (política herdada: o PBM devolve a vítima antes do relógio, o bgwriter fica sem trabalho, `buffers_clean`=0; original igual por leitura de código, não medido), escritas totais −28%, CPU/req e p95 não detectáveis, vazão só informativa (CV do controle 8,9%). TPC-C `pbm_all` 847 req/s (CV 17,7%), TPC-H 0,164 q/s, acerto 61,15%: só descrevem o `pbm_all` (sem par). `evictions_invalid` no TPC-H = colisão de `BufferAlloc` do PG19 + buffers nunca usados. Invariantes 0, sem estouros. A referência de 01/12 serve para checagem grossa (70% de vazão, 5 pp de acerto); a comparação fina usa o pareamento, porque a máquina variou em 02/12 (causa desconhecida).
 - PostgreSQL 14 / PBM original: **adiado pelo usuário em 01/12**. Nenhuma tarefa com PG14 (builds, porta 5434, pacotes novos, `pgbench`, âncora; saíram do EXP-08). Ideia registrada em `Shared/research/pbm/09-ideia-pg14-originais-adiada.md`.
 - Conferir se o ruído do TPC-C (rodada 3) se repete quando houver uma versão nova; não investigar antes.
 - Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
