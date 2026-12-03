@@ -489,7 +489,8 @@ def compile_experiments_dict():
                 meta = json.load(f)
         except (OSError, ValueError):
             continue
-        workload = re.sub(r"_[ab]$", "", meta.get("workload", {}).get("benchmark", ""))
+        # ycsb_a e ycsb_b são cargas diferentes (N2 do ORG-02): não se junta o sufixo
+        workload = meta.get("workload", {}).get("benchmark", "")
         for rnd in meta.get("rounds", []):
             if rnd.get("status") != "ok" or not rnd.get("start"):
                 continue
@@ -604,12 +605,18 @@ def api_battery(caminho):
 
 @app.route('/api/groups', methods=['POST'])
 def api_groups():
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "envie um objeto JSON com 'groups'"}), 400
     spec = body.get('groups')
     if not isinstance(spec, list) or not spec:
         return jsonify({"error": "envie 'groups': lista de {name, rounds: [{battery, pos}]}"}), 400
     for g in spec:
-        for r in g.get('rounds', []) if isinstance(g, dict) else []:
+        if not isinstance(g, dict) or not isinstance(g.get('rounds'), list):
+            return jsonify({"error": "cada grupo precisa de 'name' e de 'rounds' (lista)"}), 400
+        for r in g['rounds']:
+            if not isinstance(r, dict):
+                return jsonify({"error": "cada rodada precisa de 'battery' e 'pos'"}), 400
             resolved = battery_dir_from(r.get('battery', ''))
             if resolved is None:
                 return jsonify({"error": f"bateria fora de Shared/experiments: {r.get('battery')}"}), 400

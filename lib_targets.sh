@@ -137,8 +137,17 @@ resolve_target() {
 
 check_workload() {
     case "$1" in
-        ycsb|tpcc|tpch) ;;
-        *) echo "Error: Invalid workload '$1'. Choose from: ycsb, tpcc, tpch"; exit 1 ;;
+        ycsb|tpcc|tpch|tpch_q1q6) ;;
+        *) echo "Error: Invalid workload '$1'. Choose from: ycsb, tpcc, tpch, tpch_q1q6"; exit 1 ;;
+    esac
+}
+
+# Pacote e banco de dados de cada carga. tpch_q1q6 (EXP-08-PBM-VALIDADE §6.2) usa o pacote e o banco do
+# TPC-H: só muda o XML (terminais, tempo e mistura Q1/Q6).
+data_workload() {
+    case "$1" in
+        tpch_q1q6) echo tpch ;;
+        *) echo "$1" ;;
     esac
 }
 
@@ -152,11 +161,12 @@ scale_factor() {
     echo "$sf"
 }
 
-# data_<workload>_scale_factor_<x>
+# data_<pacote>_scale_factor_<x> (o pacote do tpch_q1q6 é o do tpch)
 snapshot_name() {
-    local sf
-    sf="$(scale_factor "$1")" || return 1
-    echo "data_$1_scale_factor_$sf"
+    local sf d
+    d="$(data_workload "$1")"
+    sf="$(scale_factor "$d")" || return 1
+    echo "data_${d}_scale_factor_$sf"
 }
 
 # Nome do benchmark na pasta da bateria (ORG-01 S6): ycsb_a, ycsb_b, tpcc, tpch.
@@ -237,7 +247,7 @@ generate_config() {
         exit 1
     fi
     sed -E \
-        -e "s|<url>jdbc:postgresql://[^/]+/([^?]+)(.*)</url>|<url>jdbc:postgresql://localhost:${port}/${workload}\2</url>|g" \
+        -e "s|<url>jdbc:postgresql://[^/]+/([^?]+)(.*)</url>|<url>jdbc:postgresql://localhost:${port}/$(data_workload "$workload")\2</url>|g" \
         -e "s|<username>[^<]+</username>|<username>postgres</username>|g" \
         -e "s|<password>[^<]+</password>|<password>postgres</password>|g" \
         "$src" > "$dest"
@@ -248,5 +258,5 @@ run_benchbase() {
     local workload=$1
     shift
     (cd "$BENCHBASE_DIR" && LANG=en_US.UTF-8 taskset -c "$BENCH_CPUS" java -Duser.language=en -Duser.country=US \
-        -jar benchbase.jar -b "$workload" -c "config/postgres/run_${workload}_config.xml" "$@")
+        -jar benchbase.jar -b "$(data_workload "$workload")" -c "config/postgres/run_${workload}_config.xml" "$@")
 }

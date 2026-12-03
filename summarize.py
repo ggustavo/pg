@@ -35,7 +35,8 @@ METRICS = [
     ("requests", "Requisições medidas"),
     ("hit_pct", "Acerto no cache (%)"),
     ("reads_normal", "Leituras normal (client backend)"),
-    ("reads_all", "Leituras de relação (total)"),
+    ("reads_all", "Leituras de relação (total, operações)"),
+    ("blocks_read_all", "Blocos lidos de relação (total)"),
     ("writes_backend", "Escritas normal (client backend)"),
     ("writes_all", "Escritas de relação (total)"),
 ]
@@ -45,7 +46,8 @@ PAIRED_METRICS = [
     ("thr", "Vazão (req/s)", "rel", 0.05),
     ("p95", "p95 (ms)", "rel", 0.07),
     ("hit", "Acerto (%)", "abs", 0.2),
-    ("rel", "Leituras de relação/req", "rel", 0.05),
+    ("blk", "Blocos lidos/req", "rel", 0.05),
+    ("rel", "Leituras de relação/req (operações)", "rel", 0.05),
     ("wb", "Escritas de backend/req", "rel", 0.10),
     ("wa", "Escritas totais/req", "rel", None),
     ("cpu", "CPU PostgreSQL/req (µs)", "rel", 0.05),
@@ -56,7 +58,8 @@ GROUP_METRICS = [
     ("thr", "Vazão (req/s)"),
     ("p95", "p95 (ms)"),
     ("hit", "Acerto (%)"),
-    ("rel", "Leituras de relação/req"),
+    ("blk", "Blocos lidos/req"),
+    ("rel", "Leituras de relação/req (operações)"),
     ("wb", "Escritas de backend/req"),
     ("wa", "Escritas totais/req"),
     ("cpu", "CPU PostgreSQL/req (µs)"),
@@ -97,6 +100,7 @@ def round_metrics(result_dir):
         "hit_pct": 100 * database["blks_hit"] / blocks if blocks else 0,
         "reads_normal": total(backend, "reads"),
         "reads_all": total(relation, "reads"),
+        "blocks_read_all": total(relation, "read_bytes") / 8192,
         "writes_backend": total(backend, "writes"),
         "writes_all": total(relation, "writes"),
     }
@@ -120,6 +124,7 @@ def per_request(result_dir):
         "p95": m["lat_p95_ms"],
         "hit": m["hit_pct"],
         "rel": m["reads_all"] / n,
+        "blk": m["blocks_read_all"] / n,
         "wb": m["writes_backend"] / n,
         "wa": m["writes_all"] / n,
         "cpu": cpu,
@@ -227,7 +232,7 @@ def load_rounds(battery):
 
 # ----------------------------------------------------------------- análise (dados, sem texto)
 
-def analyze_pairs(rounds, control, treat):
+def analyze_pairs(rounds, control, treat, scan=False):
     arm_of = {r["pos"]: r["arm"] for r in rounds}
     req = {r["pos"]: r["req"] for r in rounds}
     pairs, incomplete = L.make_pairs(arm_of, control)
@@ -239,13 +244,27 @@ def analyze_pairs(rounds, control, treat):
         raise ValueError("pg_cpu_before/after.json ausente em alguma rodada; a análise pareada precisa do CPU")
     out["factor"] = L.pair_factor(len(pairs))
     for key, name, kind, floor in PAIRED_METRICS:
+        # d = (B − A)/A: com A = 0 (ex.: nenhuma escrita de backend no controle), d não existe.
+        # Esse par fica de fora da métrica e o resumo diz qual foi (EXP-08-PBM-VALIDADE, T2a rodada 4).
         ds = []
         for c, t in pairs:
             a, b = req[c][key], req[t][key]
-            ds.append((b - a) if kind == "abs" else (b - a) / a)
-        ps = L.pair_summary(ds)
-        detect = None if floor is None else L.detectable(ps["D"], ps["half"], floor)
-        out["metrics"].append({"key": key, "label": name, "kind": kind, "floor": floor, "ds": ds, **ps,
+            if kind == "abs":
+                ds.append(b - a)
+            elif a == 0:
+                ds.append(0.0 if b == 0 else None)
+            else:
+                ds.append((b - a) / a)
+        valid = [d for d in ds if d is not None]
+        undefined = [pairs[i] for i, d in enumerate(ds) if d is None]
+        if len(valid) < 2:
+            ps, detect = None, None
+        else:
+            ps = L.pair_summary(valid)
+            detect = None if floor is None else L.detectable(ps["D"], ps["half"], floor)
+        out["metrics"].append({"key": key, "label": name, "kind": kind, "floor": floor, "ds": ds,
+                               "undefined": undefined, **(ps or {"n": len(valid), "D": None, "sd": None,
+                                                                  "half": None, "lo": None, "hi": None}),
                                "detect": detect})
 
     ctrl_pos = sorted(p for p in arm_of if arm_of[p] == control)
@@ -254,8 +273,16 @@ def analyze_pairs(rounds, control, treat):
     ch = [req[p]["hit"] for p in ctrl_pos]
     cr = [req[p]["rel"] for p in ctrl_pos]
     med_t, med_h = statistics.median(ct), statistics.median(ch)
-    contam = [p for p in ctrl_pos if req[p]["thr"] < 0.9 * med_t or abs(req[p]["hit"] - med_h) > 0.2]
-    out["validity"] = {"n": len(ct), "cv_thr": L.cv_pct(ct), "median_thr": med_t, "median_hit": med_h,
+    if scan:
+        # M3: em varredura concorrente o acerto do CLOCK depende do encontro das varreduras; a medida que
+        # decide é o volume lido (blocos/req), com o mesmo limite de 10 % da vazão.
+        cb = [req[p]["blk"] for p in ctrl_pos]
+        med_b = statistics.median(cb)
+        contam = [p for p in ctrl_pos if req[p]["thr"] < 0.9 * med_t or abs(req[p]["blk"] - med_b) > 0.10 * med_b]
+    else:
+        med_b = None
+        contam = [p for p in ctrl_pos if req[p]["thr"] < 0.9 * med_t or abs(req[p]["hit"] - med_h) > 0.2]
+    out["validity"] = {"scan": scan, "median_blk": med_b, "n": len(ct), "cv_thr": L.cv_pct(ct), "median_thr": med_t, "median_hit": med_h,
                        "contaminated": contam, "hit_sd": L.sd(ch), "rel_cv": L.cv_pct(cr),
                        "ctrl_pos": ctrl_pos}
     for key, name, _kind, _floor in PAIRED_METRICS:
@@ -274,7 +301,7 @@ def analyze_group(name, selected, paired, control, treat):
     comp = L.comparability([(r["arm"], r["identity"]) for r in rounds], paired)
     return {"name": name, "n": len(rounds), "rounds": rounds, "comparability": comp,
             "metrics": group_metrics(rounds),
-            "pairs": analyze_pairs(rounds, control, treat) if paired else None}
+            "pairs": analyze_pairs(rounds, control, treat, scan=(name == "tpch_q1q6")) if paired else None}
 
 
 def analyze_battery(battery):
@@ -347,15 +374,28 @@ def render_pairs(p):
     headers = ["Métrica"] + [f"d par {k + 1} ({c},{t})" for k, (c, t) in enumerate(p["pairs"])] \
         + ["D", "s_d", "IC95%", "Piso", "Detectável"]
     lines += ["", "| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+    notes = []
     for m in p["metrics"]:
         u = unit(m["kind"])
+        cell = lambda d, u=u: "—" if d is None else u(d)
         if m["floor"] is None:
-            fl, detect = "—", "—"
+            fl = "—"
         else:
             fl = f"{m['floor']:.2f} pp" if m["kind"] == "abs" else f"{m['floor'] * 100:.0f}%"
-            detect = "sim" if m["detect"] else "não"
-        lines.append(f"| {m['label']} | " + " | ".join(u(d) for d in m["ds"])
-                     + f" | {u(m['D'])} | {u(m['sd'])} | [{u(m['lo'])} ; {u(m['hi'])}] | {fl} | {detect} |")
+        if m["D"] is None:
+            stats = "— | — | —"
+            detect = "—"
+        else:
+            stats = f"{u(m['D'])} | {u(m['sd'])} | [{u(m['lo'])} ; {u(m['hi'])}]"
+            detect = "—" if m["floor"] is None else ("sim" if m["detect"] else "não")
+        lines.append(f"| {m['label']} | " + " | ".join(cell(d) for d in m["ds"])
+                     + f" | {stats} | {fl} | {detect} |")
+        if m["undefined"]:
+            notes.append(f"{m['label']}: pares {[tuple(x) for x in m['undefined']]} com controle = 0 "
+                         "(d indefinido, fora da métrica)")
+    for note in notes:
+        lines.append("")
+        lines.append(f"Nota: {note}.")
 
     v = p["validity"]
     status = ("normal (≤5%)" if v["cv_thr"] <= 5 else
@@ -363,8 +403,13 @@ def render_pairs(p):
               "instável (>10%): parar e avisar")
     lines += ["", "### Validade do controle (§M.4)", ""]
     lines.append(f"- CV da vazão do controle ({v['n']} rodadas): {v['cv_thr']:.2f}% → {status}.")
-    lines.append(f"- Pares contaminados (controle com vazão >10% abaixo da mediana {v['median_thr']:.3f}, "
-                 f"ou acerto >0,2 pp da mediana): "
+    if v["cv_thr"] > 10:
+        lines.append(f"- Nota: controle instável (CV da vazão {v['cv_thr']:.0f}%): números só informativos.")
+    if v.get("scan"):
+        rule = f"vazão >10% abaixo da mediana {v['median_thr']:.3f}, ou blocos/req >10% fora da mediana {v['median_blk']:.0f}"
+    else:
+        rule = f"vazão >10% abaixo da mediana {v['median_thr']:.3f}, ou acerto >0,2 pp da mediana"
+    lines.append(f"- Pares contaminados (controle com {rule}): "
                  + (", ".join(f"pos {x}" for x in v["contaminated"]) if v["contaminated"] else "nenhum") + ".")
     lines.append(f"- Acerto do controle: desvio {v['hit_sd']:.3f} pp; "
                  f"leituras/req do controle: CV {v['rel_cv']:.2f}%.")
@@ -378,10 +423,24 @@ def render_pairs(p):
     return lines
 
 
+def q1q6_text(round_dir):
+    """Linha de medição do tpch_q1q6 (EXP-08-PBM-VALIDADE §6.2): lida do XML que a rodada usou (S5)."""
+    cfg = glob.glob(os.path.join(round_dir, "*.config.xml"))[0]
+    with open(cfg, encoding="utf-8") as f:
+        text = f.read()
+    terminals = re.search(r"<terminals>(\d+)</terminals>", text).group(1)
+    seconds = re.search(r"<time>(\d+)</time>", text).group(1)
+    weights = re.search(r"<weights>([^<]*)</weights>", text).group(1).split(",")
+    mix = "/".join(f"Q{i + 1}" for i, w in enumerate(weights) if w.strip() != "0")
+    return f"Medição: {terminals} terminais, {seconds} s, {mix} (varreduras concorrentes)."
+
+
 def render_group(g, paired):
     lines = ["", f"## {g['name']} ({g['n']} rodadas)", ""]
-    if g["name"].startswith("tpch"):
+    if g["name"] == "tpch":
         lines += ["Medição: uma passada serial de 22 consultas por rodada.", ""]
+    elif g["name"] == "tpch_q1q6":
+        lines += [q1q6_text(g["rounds"][0]["dir"]), ""]
     comp = g["comparability"]
     if comp["diff"]:
         lines.append(f"**ATENÇÃO: rodadas não comparáveis. Mudou entre elas: {', '.join(comp['diff'])}.**")
@@ -405,12 +464,12 @@ def render_group(g, paired):
         return "—" if value is None else format(value, spec)
 
     lines += ["", "### Por rodada (colunas gerais)", "",
-              "| Rodada | Acerto (%) | Leit. rel./req | Escr. backend/req | Escr. totais/req | CPU µs/req "
+              "| Rodada | Acerto (%) | Leit. rel./req | Blocos lid./req | Escr. backend/req | Escr. totais/req | CPU µs/req "
               "| buffers_clean | maxwritten_clean | pbm_check |",
-              "|---|---|---|---|---|---|---|---|---|"]
+              "|---|---|---|---|---|---|---|---|---|---|"]
     for h, r in zip(headers, rounds):
         q, e = r["req"], r["ext"]
-        lines.append(f"| {h} | {cell(q['hit'], '.3f')} | {cell(q['rel'], '.4f')} "
+        lines.append(f"| {h} | {cell(q['hit'], '.3f')} | {cell(q['rel'], '.4f')} | {cell(q['blk'], '.1f')} "
                      f"| {cell(q['wb'], '.5f')} | {cell(q['wa'], '.5f')} | {cell(q['cpu'], '.1f')} "
                      f"| {e['buffers_clean']} | {e['maxwritten_clean']} | {cell(e['pbm_invariants'], 'd')} |")
     lines += ["", "### pg_stat_io por contexto (todos os objetos): reads/writes/reuses/evictions", "",
@@ -442,7 +501,9 @@ def csv_rows(a):
     for g in a["groups"]:
         for r in g["rounds"]:
             e = r["ext"]
-            row = {"group": g["name"], "pos": r["pos"], "arm": r["arm"] or "", "dir": r["dir"], **r["raw"]}
+            # caminho relativo à bateria (N3): o CSV não guarda caminho absoluto da máquina
+            row = {"group": g["name"], "pos": r["pos"], "arm": r["arm"] or "",
+                   "dir": os.path.relpath(r["dir"], a["path"]), **r["raw"]}
             row.update({f"req_{k}": v for k, v in r["req"].items()})
             row.update({"buffers_clean": e["buffers_clean"], "maxwritten_clean": e["maxwritten_clean"],
                         "pbm_invariants": e["pbm_invariants"]})
@@ -502,7 +563,7 @@ def resolve_round(battery_dir, pos):
 def flat_metrics(round_data):
     """Métricas de uma rodada com nomes únicos (inclui os contadores do PBM, se a rodada os tem)."""
     req, ext = round_data["req"], round_data["ext"]
-    m = {"thr": req["thr"], "p95": req["p95"], "hit": req["hit"], "rel": req["rel"], "wb": req["wb"],
+    m = {"thr": req["thr"], "p95": req["p95"], "hit": req["hit"], "rel": req["rel"], "blk": req["blk"], "wb": req["wb"],
          "wa": req["wa"], "cpu": req["cpu"], "buffers_clean": ext["buffers_clean"],
          "maxwritten_clean": ext["maxwritten_clean"]}
     for k, v in (ext.get("pbm") or {}).items():

@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
 done
 
 check_workload "$WORKLOAD"
+DB="$(data_workload "$WORKLOAD")"   # banco e pacote (tpch_q1q6 usa o banco tpch)
 resolve_target "$TARGET"
 
 if [ "$RUN_MODE" = "smoke" ] && [ "$PORT" != "5433" ]; then
@@ -136,7 +137,7 @@ chmod u+w "$RESULTS_DIR/snapshot.json"
 
 # Reset PostgreSQL stats so we don't accumulate metrics from data loading
 echo "=== Resetting PostgreSQL statistics ==="
-"${PSQL[@]}" -d "$WORKLOAD" -q -o /dev/null -c "SELECT pg_stat_reset();"
+"${PSQL[@]}" -d "$DB" -q -o /dev/null -c "SELECT pg_stat_reset();"
 "${PSQL[@]}" -d postgres -q -o /dev/null -c "SELECT pg_stat_reset_shared('bgwriter'); SELECT pg_stat_reset_shared('io'); SELECT pg_stat_reset_shared('checkpointer'); SELECT pg_stat_reset_shared('wal');"
 
 # Also record the server value of every parameter frozen with the version
@@ -165,21 +166,32 @@ VMSTAT_PID=""
 if [ -n "$VERSION_DIR" ] && grep -qE '^[[:space:]]*pbm_enabled[[:space:]]*=[[:space:]]*on' "$VERSION_DIR/version.conf"; then
     echo ""
     echo "=== PBM: pbm_stats() e pbm_check_invariants() (fim da medição) ==="
-    "${PSQL[@]}" -d "$WORKLOAD" -q -c "CREATE OR REPLACE FUNCTION pbm_check_invariants() RETURNS int8 LANGUAGE internal AS 'pbm_check_invariants'; CREATE OR REPLACE FUNCTION pbm_stats(OUT name text, OUT value int8) RETURNS SETOF record LANGUAGE internal AS 'pbm_stats';"
+    "${PSQL[@]}" -d "$DB" -q -c "CREATE OR REPLACE FUNCTION pbm_check_invariants() RETURNS int8 LANGUAGE internal AS 'pbm_check_invariants'; CREATE OR REPLACE FUNCTION pbm_stats(OUT name text, OUT value int8) RETURNS SETOF record LANGUAGE internal AS 'pbm_stats';"
     {
         echo "# pbm_stats()"
-        "${PSQL[@]}" -d "$WORKLOAD" -At -F$'\t' -c "SELECT name, value FROM pbm_stats();"
+        "${PSQL[@]}" -d "$DB" -At -F$'\t' -c "SELECT name, value FROM pbm_stats();"
         echo "# pbm_check_invariants()"
-        "${PSQL[@]}" -d "$WORKLOAD" -At -c "SELECT pbm_check_invariants();"
+        "${PSQL[@]}" -d "$DB" -At -c "SELECT pbm_check_invariants();"
     } > "$RESULTS_DIR/pbm_stats.txt"
     # usagecount dos buffers (pg_buffercache), se a extensão existir no binário; falha aqui não interrompe a rodada
-    if "${PSQL[@]}" -d "$WORKLOAD" -q -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" 2>/dev/null; then
+    if "${PSQL[@]}" -d "$DB" -q -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" 2>/dev/null; then
         {
             echo "# pg_buffercache: usagecount_max, buffers_com_usagecount_gt1, buffers_validos, buffers_total"
-            "${PSQL[@]}" -d "$WORKLOAD" -At -F$'\t' -c "SELECT max(usagecount), count(*) FILTER (WHERE usagecount > 1), count(*) FILTER (WHERE relfilenode IS NOT NULL), count(*) FROM pg_buffercache;"
+            "${PSQL[@]}" -d "$DB" -At -F$'\t' -c "SELECT max(usagecount), count(*) FILTER (WHERE usagecount > 1), count(*) FILTER (WHERE relfilenode IS NOT NULL), count(*) FROM pg_buffercache;"
         } >> "$RESULTS_DIR/pbm_stats.txt"
     fi
     cat "$RESULTS_DIR/pbm_stats.txt"
+fi
+
+# Versão de validação (EXP-08-PBM-VALIDADE, T3/T4): pbm_validade_stats() só existe no binário pbm_validade
+# e só com pbm_enabled=on. As outras versões não entram aqui.
+if [ -n "$VERSION_DIR" ] && grep -q '"approach": "pbm_validade"' "$VERSION_DIR/version.json" \
+   && grep -qE '^[[:space:]]*pbm_enabled[[:space:]]*=[[:space:]]*on' "$VERSION_DIR/version.conf"; then
+    echo ""
+    echo "=== PBM validade: pbm_validade_stats() (fim da medição) ==="
+    "${PSQL[@]}" -d "$DB" -q -c "CREATE OR REPLACE FUNCTION pbm_validade_stats(OUT name text, OUT value int8) RETURNS SETOF record LANGUAGE internal AS 'pbm_validade_stats';"
+    "${PSQL[@]}" -d "$DB" -At -F$'\t' -c "SELECT name, value FROM pbm_validade_stats();" > "$RESULTS_DIR/pbm_validade_stats.txt"
+    cat "$RESULTS_DIR/pbm_validade_stats.txt"
 fi
 
 # Collect shared statistics (not collected natively by Benchbase) and
@@ -194,11 +206,11 @@ SELECT json_build_object(
   'pg_stat_checkpointer', (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_checkpointer t),
   'pg_stat_wal',          (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_wal t),
   'psql_pg_stat_bgwriter',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_bgwriter t),
-  'psql_pg_stat_database',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_database t WHERE t.datname = '$WORKLOAD'),
+  'psql_pg_stat_database',     (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_stat_database t WHERE t.datname = '$DB'),
   'psql_server_settings',      (SELECT COALESCE(json_object_agg(name, setting), '{}'::json) FROM pg_settings WHERE name IN ('buffer_replacement_policy','shared_buffers','work_mem','io_method','effective_io_concurrency','io_combine_limit','debug_io_direct','track_io_timing','track_wal_io_timing'$EXTRA_SETTINGS))
 );" > "$STATS_FILE"
 
-"${PSQL[@]}" -d "$WORKLOAD" -At -c "
+"${PSQL[@]}" -d "$DB" -At -c "
 SELECT json_build_object(
   'psql_pg_statio_user_tables',  (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_statio_user_tables t),
   'psql_pg_statio_user_indexes', (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_statio_user_indexes t)

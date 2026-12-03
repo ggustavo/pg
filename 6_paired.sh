@@ -51,10 +51,14 @@ valid_name "$EXP_ID" || { echo "Error: --id obrigatório e válido (ex.: EXP08).
 valid_name "$RLABEL" || { echo "Error: --label obrigatório e válido (ex.: off-vs-all)."; exit 1; }
 
 case "$BENCH" in
-    ycsb_a|ycsb_b|tpcc|tpch) ;;
-    *) echo "Error: benchmark inválido '$BENCH'. Use ycsb_a, ycsb_b, tpcc ou tpch."; exit 1 ;;
+    ycsb_a|ycsb_b|tpcc|tpch|tpch_q1q6) ;;
+    *) echo "Error: benchmark inválido '$BENCH'. Use ycsb_a, ycsb_b, tpcc, tpch ou tpch_q1q6."; exit 1 ;;
 esac
-W=${BENCH%%_*}
+# Mapeamento explícito (EXP-08 §6.2, S4): tpch_q1q6 não pode virar tpch (XML serial)
+case "$BENCH" in
+    tpch_q1q6) W=tpch_q1q6 ;;
+    *) W=${BENCH%%_*} ;;
+esac
 check_workload "$W"
 [ "$(benchmark_name "$W")" = "$BENCH" ] || { echo "Error: o XML do YCSB é '$(benchmark_name "$W")', não '$BENCH'."; exit 1; }
 
