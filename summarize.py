@@ -404,7 +404,7 @@ def render_pairs(p):
     lines += ["", "### Validade do controle (§M.4)", ""]
     lines.append(f"- CV da vazão do controle ({v['n']} rodadas): {v['cv_thr']:.2f}% → {status}.")
     if v["cv_thr"] > 10:
-        lines.append(f"- Nota: controle instável (CV da vazão {v['cv_thr']:.0f}%): números só informativos.")
+        lines.append(f"- Nota: controle instável (CV da vazão {v['cv_thr']:.0f}%): máquina instável (§M.4); números só informativos.")
     if v.get("scan"):
         rule = f"vazão >10% abaixo da mediana {v['median_thr']:.3f}, ou blocos/req >10% fora da mediana {v['median_blk']:.0f}"
     else:
