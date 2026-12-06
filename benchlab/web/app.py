@@ -98,7 +98,7 @@ def exec_summary(con, ex):
     counts = {r["status"]: r["c"] for r in store.rows(
         con, "SELECT status, count(*) AS c FROM steps WHERE execution_id=? GROUP BY status", ex["id"])}
     total = sum(counts.values())
-    cur = store.one(con, "SELECT seq, name FROM steps WHERE execution_id=? AND status='running'", ex["id"])
+    cur = store.one(con, "SELECT seq, command FROM steps WHERE execution_id=? AND status='running'", ex["id"])
     status = ex["status"]
     if status in runner.ACTIVE and not runner.pid_alive(ex["pid"]):
         status = "stale"
@@ -186,23 +186,13 @@ def execution(eid):
     if ex is None:
         abort(404)
     steps = store.rows(con, "SELECT * FROM steps WHERE execution_id=? ORDER BY seq", eid)
-    rounds = []
+    results = []
     for r in store.rows(con, "SELECT * FROM rounds WHERE execution_id=? ORDER BY seq", eid):
-        rs = [s for s in steps if s["round_id"] == r["id"]]
         m = {row["key"]: row["value"] for row in store.rows(
             con, "SELECT key, value FROM round_metrics WHERE round_id=? AND key IN"
                  " ('bb.throughput','bb.lat_p95_ms','db.hit_pct','req.blocks_read','req.cpu_us')", r["id"])}
-        rounds.append({"r": r, "steps": rs, "params": json.loads(r["params"]), "m": m})
-    spec = json.loads(ex["spec"])
-    # Steps in the order they run: blocks of one round, or of commands outside rounds
-    by_id = {x["r"]["id"]: x for x in rounds}
-    blocks = []
-    for st in steps:
-        kind = "finally" if st["phase"] == "teardown" else (st["round_id"] or "commands")
-        if not blocks or blocks[-1]["kind"] != kind:
-            blocks.append({"kind": kind, "round": by_id.get(st["round_id"]), "steps": []})
-        blocks[-1]["steps"].append(st)
-    return render_template("execution.html", s=exec_summary(con, ex), ex=ex, rounds=rounds, blocks=blocks, spec=spec,
+        results.append({"r": r, "params": json.loads(r["params"]), "m": m})
+    return render_template("execution.html", s=exec_summary(con, ex), ex=ex, steps=steps, results=results,
                            describe=compare.describe_params, page="executions")
 
 
@@ -247,13 +237,13 @@ def runbook_view(name):
     spec, error = None, None
     try:
         spec = runbook.expand(path)
+        error = "; ".join(runbook.warnings(spec)) or None
     except Exception as e:  # noqa: BLE001
         error = str(e)
     con = db()
     past = [exec_summary(con, e) for e in store.rows(
         con, "SELECT * FROM executions WHERE runbook=? ORDER BY id DESC LIMIT 20", name)]
-    return render_template("runbook.html", name=name, text=text, spec=spec, error=error, past=past,
-                           describe=compare.describe_params, page="runbooks")
+    return render_template("runbook.html", name=name, text=text, spec=spec, error=error, past=past, page="runbooks")
 
 
 @app.route("/compare")
@@ -280,7 +270,7 @@ def compare_page():
 
 @app.route("/catalog")
 def catalog_page():
-    return render_template("catalog.html", actions=catalog.actions(), workloads=catalog.workloads(),
+    return render_template("catalog.html", scripts=catalog.scripts(), workloads=catalog.workloads(),
                            metrics=catalog.metrics_doc(), settings=catalog.settings_doc(), page="catalog")
 
 
@@ -297,8 +287,7 @@ def api_execution(eid):
     if ex is None:
         abort(404)
     out = {k: ex[k] for k in ex.keys() if k != "spec"}
-    out["steps"] = [{k: s[k] for k in ("seq", "phase", "name", "action", "action_version", "status", "exit_code",
-                                       "attempts", "started_at", "ended_at", "note")}
+    out["steps"] = [{k: s[k] for k in ("seq", "command", "status", "exit_code", "started_at", "ended_at")}
                     for s in store.rows(con, "SELECT * FROM steps WHERE execution_id=? ORDER BY seq", eid)]
     return jsonify(out)
 

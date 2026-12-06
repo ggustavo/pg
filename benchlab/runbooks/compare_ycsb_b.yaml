@@ -1,0 +1,29 @@
+name: compare_ycsb_b
+description: |
+  YCSB-B, 300 s each: the PostgreSQL baseline (CLOCK) and then the pbm_all version.
+  To measure again or test another version, copy a block and change the name in start.sh.
+
+actions:
+  # baseline
+  - command: bash
+    params: scripts/restore.sh ycsb_b
+  - command: bash
+    params: scripts/start.sh base
+  - command: bash
+    params: scripts/benchmark.sh ycsb_b --time 300
+  - command: bash
+    params: scripts/save.sh
+  - command: bash
+    params: scripts/stop.sh
+
+  # pbm_all
+  - command: bash
+    params: scripts/restore.sh ycsb_b
+  - command: bash
+    params: scripts/start.sh pbm_all
+  - command: bash
+    params: scripts/benchmark.sh ycsb_b --time 300
+  - command: bash
+    params: scripts/save.sh
+  - command: bash
+    params: scripts/stop.sh

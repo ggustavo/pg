@@ -7,12 +7,8 @@ Column specs:
 """
 import json
 import re
-import sys
 
-from . import catalog, paths, store
-
-sys.path.insert(0, paths.SCRIPTS_DIR)
-import stats_lib  # noqa: E402  (the project's only statistics code)
+from . import catalog, stats_lib, store
 
 VALID = "r.status='ok' AND r.invalid=0 AND r.condition_key IS NOT NULL"
 # Settings that differ for reasons unrelated to the experiment (port of base vs versions, file paths)

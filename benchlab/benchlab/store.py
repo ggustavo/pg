@@ -1,6 +1,6 @@
-"""SQLite state: executions, rounds, steps, per-round metrics and settings.
+"""SQLite state: executions, saved results (rounds), steps (actions), per-round metrics and settings.
 
-Definitions (actions, workloads, runbooks, metric docs) are JSON files in Git.
+Definitions (runbooks, workloads, metric docs) are files in Git.
 This database only holds what happened. It can be rebuilt from the execution
 folders for metrics (bl reingest), not for step history.
 """
@@ -48,30 +48,21 @@ CREATE TABLE IF NOT EXISTS rounds (
     ended_at       TEXT
 );
 CREATE TABLE IF NOT EXISTS steps (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    execution_id   INTEGER NOT NULL REFERENCES executions(id) ON DELETE CASCADE,
-    seq            INTEGER NOT NULL,
-    phase          TEXT NOT NULL,
-    round_id       INTEGER REFERENCES rounds(id) ON DELETE CASCADE,
-    name           TEXT NOT NULL,
-    action         TEXT NOT NULL,
-    action_version INTEGER NOT NULL,
-    script         TEXT NOT NULL,
-    script_sha     TEXT,
-    params         TEXT NOT NULL,
-    safe_point     INTEGER NOT NULL DEFAULT 0,
-    on_failure     TEXT NOT NULL DEFAULT 'stop',
-    retries        INTEGER NOT NULL DEFAULT 0,
-    timeout_s      INTEGER NOT NULL,
-    status         TEXT NOT NULL,
-    attempts       INTEGER NOT NULL DEFAULT 0,
-    exit_code      INTEGER,
-    pid            INTEGER,
-    started_at     TEXT,
-    ended_at       TEXT,
-    log_out        TEXT NOT NULL,
-    log_err        TEXT NOT NULL,
-    note           TEXT
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    execution_id INTEGER NOT NULL REFERENCES executions(id) ON DELETE CASCADE,
+    seq          INTEGER NOT NULL,
+    command      TEXT NOT NULL,
+    safe_point   INTEGER NOT NULL DEFAULT 0,
+    on_failure   TEXT NOT NULL DEFAULT 'stop',
+    timeout_s    INTEGER NOT NULL,
+    status       TEXT NOT NULL,
+    exit_code    INTEGER,
+    cwd          TEXT,
+    started_at   TEXT,
+    ended_at     TEXT,
+    log_out      TEXT NOT NULL,
+    log_err      TEXT NOT NULL,
+    round_id     INTEGER REFERENCES rounds(id) ON DELETE SET NULL
 );
 CREATE TABLE IF NOT EXISTS round_metrics (
     round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 
-# Exit immediately if a command exits with a non-zero status
+# Usage: clone.sh
+# Clone the PostgreSQL sources (PG19_BASE, PG19_NEW) and BenchBase into pg/.
 set -e
 
-# Everything is cloned into the project root (the parent of scripts/)
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Everything is cloned into the project root (pg/, two levels up)
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 PG19_BASE_DIR="$ROOT_DIR/PG19_BASE"
 PG19_NEW_DIR="$ROOT_DIR/PG19_NEW"

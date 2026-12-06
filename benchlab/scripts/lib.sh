@@ -1,4 +1,4 @@
-# Shared functions for the scripts in scripts/ and the benchlab actions. Usage: source scripts/lib_targets.sh
+# Shared functions of the scripts in benchlab/scripts/ (not run by itself).
 #
 # Targets:
 #   base | 5432                 untouched baseline (PG19_BASE), port 5432
@@ -9,7 +9,8 @@
 # before every round it is removed and recreated from the workload's frozen package.
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(dirname "$LIB_DIR")"
+BL_DIR="$(dirname "$LIB_DIR")"
+ROOT_DIR="$(dirname "$BL_DIR")"          # the pg/ project folder
 
 # CPU split: PostgreSQL on 2 cores of its own; BenchBase on the other 2, together with the agents
 PG_CPUS="0,1"
@@ -17,7 +18,7 @@ BENCH_CPUS="2,3"
 
 # BENCH_* variables only exist to test the scripts without touching the official data
 VERSIONS_DIR="$ROOT_DIR/versions"
-CONFIG_DIR="$ROOT_DIR/config"
+CONFIG_DIR="$BL_DIR/config"
 PGDATA_DIR="${BENCH_DATA_DIR:-$ROOT_DIR/data}"
 SNAPSHOT_DIR="${BENCH_SNAPSHOT_DIR:-$ROOT_DIR/snapshots}"
 BENCHBASE_DIR="$ROOT_DIR/benchbase-postgres"
@@ -25,6 +26,8 @@ SAMPLE_DIR="${BENCH_SAMPLE_DIR:-$BENCHBASE_DIR/config/postgres}"
 BASE_BIN_DIR="$ROOT_DIR/PG19_BASE/tmp_install/bin"
 ACTIVE_FILE="$VERSIONS_DIR/ACTIVE"
 RUNNING_FILE="$PGDATA_DIR/.running_target"
+# What was restored and started, for benchmark.sh and save.sh. Lives inside data/, so a restore clears it.
+SESSION_DIR="$PGDATA_DIR/.bench"
 LOCK_FILE="/tmp/pg_benchbase_openbot.lock"
 ALL_WORKLOADS=(ycsb tpcc tpch)
 
@@ -114,10 +117,16 @@ resolve_target() {
             BIN_DIR="$BASE_BIN_DIR"
             ;;
         *)
+            # A name without the date means the newest version built with that name
+            if [ "$target" != "5433" ] && ! is_version "$target"; then
+                local newest
+                newest="$(list_versions | grep -E "^${target//./}_[0-9]{4}(_[0-9]{2}){4}$" | head -n 1)" || true
+                if [ -n "$newest" ]; then target="$newest"; fi
+            fi
             if [ "$target" = "5433" ]; then
                 target="$(default_version)"
                 if [ -z "$target" ]; then
-                    echo "Error: No compiled version found. Run scripts/2_compile.sh <name> first."
+                    echo "Error: No compiled version found. Run scripts/compile.sh <name> first."
                     return 1
                 fi
             fi
@@ -175,7 +184,7 @@ require_snapshot() {
     name="$(snapshot_name "$1")" || exit 1
     if [ ! -f "$SNAPSHOT_DIR/$name.tar.zst" ] || [ ! -f "$SNAPSHOT_DIR/$name.sha256" ]; then
         echo "Error: Frozen data package '$name' not found in $SNAPSHOT_DIR."
-        echo "Create it once with scripts/3_create_snapshot.sh $1"
+        echo "Create it once with scripts/create_snapshot.sh $1"
         exit 1
     fi
 }
@@ -189,23 +198,6 @@ remove_data() {
         exit 1
     fi
     rm -rf -- "$PGDATA_DIR"
-}
-
-# Recreate data/ from the workload's frozen package
-restore_snapshot() {
-    local name
-    require_snapshot "$1"
-    name="$(snapshot_name "$1")"
-    echo "=== Restoring data from frozen package '$name' ==="
-    if ! (cd "$SNAPSHOT_DIR" && sha256sum --quiet -c "$name.sha256"); then
-        echo "Error: Checksum mismatch: package '$name' was changed or corrupted."
-        exit 1
-    fi
-    remove_data
-    mkdir -m 700 "$PGDATA_DIR"
-    echo "$name" > "$PGDATA_DIR/.snapshot"
-    (set -o pipefail; zstd -dc -q "$SNAPSHOT_DIR/$name.tar.zst" | tar -xpf - -C "$PGDATA_DIR")
-    sync    # nothing left to write when the test starts
 }
 
 # ---------------------------------------------------------------- BenchBase (used to create data packages)
@@ -232,4 +224,31 @@ run_benchbase() {
     shift
     (cd "$BENCHBASE_DIR" && LANG=en_US.UTF-8 taskset -c "$BENCH_CPUS" java -Duser.language=en -Duser.country=US \
         -jar benchbase.jar -b "$(data_workload "$workload")" -c "config/postgres/run_${workload}_config.xml" "$@")
+}
+
+# ---------------------------------------------------------------- workload catalog and running server
+
+# workload_field <name> <field>   (catalog/workloads.json)
+workload_field() {
+    python3 -I - "$BL_DIR/catalog/workloads.json" "$1" "$2" <<'PYEOF'
+import json, sys
+path, name, field = sys.argv[1:]
+w = {k: v for k, v in json.load(open(path)).items() if not k.startswith("_")}
+if name not in w:
+    sys.exit(f"Error: unknown workload '{name}'. Known: {', '.join(sorted(w))}")
+v = w[name].get(field, {} if field == "overrides" else "")
+print(json.dumps(v) if isinstance(v, dict) else v)
+PYEOF
+}
+
+# Sets TARGET, PORT, BIN_DIR, VERSION_DIR and PSQL for the server that is running now
+running_server() {
+    TARGET="$(running_target)"
+    if [ -z "$TARGET" ] || [ "$TARGET" = unknown ]; then
+        echo "Error: no server running. Use scripts/start.sh <target> first." >&2
+        exit 1
+    fi
+    resolve_target "$TARGET"
+    PSQL=("$BIN_DIR/psql" -h localhost -p "$PORT" -U postgres -X -v ON_ERROR_STOP=1)
+    export PGPASSWORD=postgres
 }

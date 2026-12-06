@@ -1,9 +1,0 @@
-description: Compile what is checked out in PG19_NEW as a new version, queued behind any running measurement.
-scratch: true
-vars:
-  name: myidea
-  description: what changed and why
-steps:
-  - compile_version:
-      name: ${name}
-      description: ${description}

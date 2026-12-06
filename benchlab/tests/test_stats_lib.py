@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for stats_lib. Run: python3 -I scripts/test_stats_lib.py  (no scipy, standard library only).
+"""Tests for stats_lib. Run: python3 -I tests/test_stats_lib.py  (no scipy, standard library only).
 
 Cases:
 - Student's t quantile against the table (error < 0.001);
@@ -13,7 +13,7 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "benchlab"))
 import stats_lib as L  # noqa: E402
 
 # Student's t table, two-sided 95% (quantile 0.975)

@@ -2,18 +2,12 @@
 {% block title %}Catalog{% endblock %}
 {% block body %}
 <h1>Catalog</h1>
-<p class="muted">Files in <code>pg/benchlab/catalog/</code>. A published action version is never edited; a change is a new version.</p>
-
-<h2>Actions</h2>
+<h2>Scripts</h2>
+<p class="muted">Files in <code>pg/benchlab/scripts/</code>, used by the actions of a runbook.</p>
 <table class="list">
-  <thead><tr><th>Action</th><th>Version</th><th>Scope</th><th>Description</th><th>Params</th><th>Script</th></tr></thead>
+  <thead><tr><th>Script</th><th>What it does</th></tr></thead>
   <tbody>
-  {% for name, versions in actions | dictsort %}{% for v, d in versions | dictsort %}
-    <tr><td>{{ name }}</td><td class="num">{{ v }}</td><td>{{ d.scope or 'any' }}{% if d.safe_point %} <span class="tag">safe</span>{% endif %}</td>
-        <td>{{ d.description }}</td>
-        <td>{% for p, pd in (d.params or {}) | dictsort %}<code>{{ p }}{{ '*' if pd.required }}</code> {{ pd.description }}<br>{% endfor %}</td>
-        <td><code>actions/{{ d.script }}</code></td></tr>
-  {% endfor %}{% endfor %}
+  {% for name, doc in scripts %}<tr><td><code>scripts/{{ name }}</code></td><td style="white-space: pre-wrap">{{ doc }}</td></tr>{% endfor %}
   </tbody>
 </table>
 

@@ -2,22 +2,19 @@
 {% from "_macros.html" import exec_table %}
 {% block title %}{{ name }}{% endblock %}
 {% block body %}
-<h1>Runbook {{ name }}</h1>
+<h1>Runbook {{ name }}{% if spec and spec.scratch %} <span class="tag">scratch</span>{% endif %}</h1>
 {% if error %}<p class="error">Invalid: {{ error }}</p>{% endif %}
 {% if spec %}
-<p>{{ spec.description }}{% if spec.scratch %} <span class="tag">scratch</span>{% endif %}</p>
-<p class="muted">Run: <code>bl run {{ name }}{% for k in spec.vars %} --set {{ k }}=…{% endfor %}</code></p>
+<p style="white-space: pre-line">{{ spec.description }}</p>
+<p class="muted">Run: <code>bl run {{ name }}</code></p>
 <div class="grid2">
   <div>
-    <h2>Steps as they will run</h2>
+    <h2>Actions</h2>
     <table class="list">
-      <thead><tr><th>#</th><th>Round</th><th>Step</th><th>Command / values</th></tr></thead>
+      <thead><tr><th>#</th><th>Command</th></tr></thead>
       <tbody>
-      {% for st in spec.steps %}
-        <tr><td class="num">{{ loop.index }}</td>
-            <td>{% if st.final %}finally{% elif st.round is not none %}{% set r = spec.rounds[st.round] %}{{ st.round + 1 }} · {{ r.workload.name }} · {{ r.arm.label }}{% else %}—{% endif %}</td>
-            <td>{{ st.name }}</td>
-            <td>{% if st.action == 'shell' %}<code>{{ st.params.cmd }}</code>{% elif st.params %}<code>{{ describe(st.params) }}</code>{% elif st.action == 'start_server' %}<code>{{ spec.rounds[st.round].arm.target }} {{ describe(spec.rounds[st.round].arm.params) }}</code>{% elif st.action == 'run_benchbase' %}<code>{{ describe(spec.rounds[st.round].overrides) }}</code>{% endif %}</td></tr>
+      {% for a in spec.actions %}
+        <tr><td class="num">{{ loop.index }}</td><td><code>{{ a.line }}</code>{% if a.on_failure == 'continue' %} <span class="tag">continue on failure</span>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table>

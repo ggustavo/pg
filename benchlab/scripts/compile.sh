@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 
-# Exit immediately if a command exits with a non-zero status
+# Usage: compile.sh <name> --description "what changed"   |   compile.sh base [--clean]
+# Build PG19_NEW as a frozen version in versions/<name>_<UTC time>, or rebuild the baseline.
 set -e
 
-# Sources, versions and config live in the project root (the parent of scripts/)
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Sources, versions and config live in the project root (pg/, two levels up)
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 TARGET=$1
 if [ -z "$TARGET" ]; then
@@ -60,7 +61,7 @@ if [ ! -d "$POSTGRES_DIR" ]; then
 fi
 
 # Prevent compilation from competing with active benchmarks for CPU/I/O
-# (benchlab's runner already holds it and sets BENCH_LOCK_HELD)
+# (a runbook execution already holds it and sets BENCH_LOCK_HELD)
 LOCK_FILE="/tmp/pg_benchbase_openbot.lock"
 if [ -z "${BENCH_LOCK_HELD:-}" ]; then
     exec 9>"$LOCK_FILE"
@@ -124,7 +125,7 @@ if [ "$TARGET" != "base" ]; then
     done
 
     # Freeze the runtime parameters and record where the binaries came from
-    cp "$ROOT_DIR/config/benchmark_pg_new.conf" "$INSTALL_DIR/version.conf"
+    cp "$ROOT_DIR/benchlab/config/benchmark_pg_new.conf" "$INSTALL_DIR/version.conf"
     git update-index -q --refresh || true
     DIRTY=false
     if [ -n "$(git status --porcelain)" ]; then

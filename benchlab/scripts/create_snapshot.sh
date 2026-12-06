@@ -5,7 +5,7 @@
 
 set -e
 
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib_targets.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 if [ -z "$1" ]; then
     echo "Usage: $0 <workload|all>"
@@ -82,13 +82,14 @@ for workload in "${WORKLOADS[@]}"; do
     DB_BYTES="$("${PSQL[@]}" -d postgres -Atc "SELECT pg_database_size('$workload');")"
 
     echo "=== [$NAME] 4/5 Clean shutdown and packaging ==="
-    "$LIB_DIR/stop.sh" base >> "$LOAD_LOG" 2>&1
+    "$LIB_DIR/stop.sh" >> "$LOAD_LOG" 2>&1
     if ! "$BIN_DIR/pg_controldata" -D "$DATA_DIR" | grep -qE '^Database cluster state: +shut down$'; then
         echo "Error: Cluster was not shut down cleanly."
         exit 1
     fi
     { echo "--- server.log ---"; cat "$DATA_DIR/server.log"; } >> "$LOAD_LOG"
     rm -f -- "$DATA_DIR/server.log" "$DATA_DIR/postmaster.opts" "$RUNNING_FILE"
+    rm -rf -- "$SESSION_DIR"
     TMP_FILE="$ARCHIVE.tmp"
     (set -o pipefail; tar -C "$DATA_DIR" -cf - . | zstd -q -f -T0 -3 -o "$TMP_FILE")
     zstd -q -t "$TMP_FILE"

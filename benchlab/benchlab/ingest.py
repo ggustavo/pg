@@ -1,6 +1,6 @@
 """Turns the files of one round into flat metrics, recorded settings and a condition key.
 
-Inputs (written by the round actions):
+Inputs (written by scripts/start.sh, benchmark.sh and save.sh):
   *.summary.json          BenchBase summary
   pg_shared_stats.json    pg_stat_io, checkpointer, wal, bgwriter, database (read at the end; reset at the start)
   pg_statio_stats.json    pg_statio_user_tables / _indexes

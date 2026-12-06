@@ -10,14 +10,13 @@ DB_PATH = os.path.join(DATA_ROOT, "state.sqlite")
 RUNS_DIR = os.path.join(DATA_ROOT, "runs")
 
 CATALOG_DIR = os.path.join(BENCHLAB_DIR, "catalog")
-ACTIONS_DIR = os.path.join(BENCHLAB_DIR, "actions")
 RUNBOOKS_DIR = os.path.join(BENCHLAB_DIR, "runbooks")
 BL_SCRIPT = os.path.join(BENCHLAB_DIR, "bl")
 
-SCRIPTS_DIR = os.path.join(PG_DIR, "scripts")
+SCRIPTS_DIR = os.path.join(BENCHLAB_DIR, "scripts")
 VERSIONS_DIR = os.path.join(PG_DIR, "versions")
 SNAPSHOT_DIR = os.path.join(PG_DIR, "snapshots")
-COMMON_CONF = os.path.join(PG_DIR, "config", "benchmark_pg.conf")
+CONFIG_DIR = os.path.join(BENCHLAB_DIR, "config")
 
 # Same lock as the shell scripts: one build, package or measurement at a time.
 LOCK_FILE = "/tmp/pg_benchbase_openbot.lock"

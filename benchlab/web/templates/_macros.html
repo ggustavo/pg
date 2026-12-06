@@ -13,7 +13,7 @@
       <td>{{ badge(s.status) }}</td>
       <td class="num">
         <div class="bar"><div class="fill" style="width: {{ (100 * s.done / s.total) if s.total else 0 }}%"></div></div>
-        {{ s.done }}/{{ s.total }}{% if s.current %} · {{ s.current.seq }} {{ s.current.name }}{% endif %}
+        {{ s.done }}/{{ s.total }}{% if s.current %} · {{ s.current.seq }} {{ s.current.command | truncate(40) }}{% endif %}
       </td>
       <td>{{ ex.owner or '—' }}</td>
       <td class="num">{{ ex.created_at | when }}</td>

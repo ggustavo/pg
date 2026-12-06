@@ -1,0 +1,19 @@
+name: compile_and_test
+description: |
+  Compile what is checked out in PG19_NEW as "myidea" and run a 30 s YCSB-B smoke test.
+  Change the name and the description before running.
+scratch: true
+
+actions:
+  - command: bash
+    params: scripts/compile.sh myidea --description "what changed and why"
+  - command: bash
+    params: scripts/restore.sh ycsb_b
+  - command: bash
+    params: scripts/start.sh myidea
+  - command: bash
+    params: scripts/benchmark.sh ycsb_b --time 30
+  - command: bash
+    params: scripts/save.sh
+  - command: bash
+    params: scripts/stop.sh

@@ -1,0 +1,16 @@
+name: example
+description: |
+  Free commands, without a benchmark. Restores the YCSB data, starts the baseline,
+  runs one query and stops. Commands start in pg/benchlab; "cd" applies to the next actions.
+scratch: true        # temporary test, kept out of the official results
+
+actions:
+  - command: pwd
+  - command: bash
+    params: scripts/restore.sh ycsb_b
+  - command: bash
+    params: scripts/start.sh base
+  - command: bash
+    params: scripts/sql.sh "select version()"
+  - command: bash
+    params: scripts/stop.sh
