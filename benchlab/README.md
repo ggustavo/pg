@@ -5,7 +5,7 @@ benchlab runs PostgreSQL + BenchBase experiments from **runbooks**, records ever
 It replaces long hand-written command sequences with short, reusable definitions:
 
 - **Actions** are versioned steps, such as "restore the data package" or "run BenchBase".
-- **Runbooks** are JSON files that say which workloads, which arms (version + runtime parameters), in which order, with which actions.
+- **Runbooks** are YAML files with a list of steps (shell commands and ready-made actions) and variables.
 - **Executions** are frozen copies of a runbook with numbered steps, logs and results. Running a runbook again creates a new execution, so history is never overwritten.
 
 Everything an agent needs is the `bl` command:
@@ -13,7 +13,7 @@ Everything an agent needs is the `bl` command:
 ```bash
 cd pg/benchlab
 ./bl runbooks                       # what exists
-./bl check runbooks/paired_ycsb_b.json   # validate and show the rounds, runs nothing
+./bl check paired_ycsb_b            # show every step as it will run, runs nothing
 ./bl run paired_ycsb_b --owner Bench-Ops # start in the background; prints the execution id
 ./bl status                         # one line per recent execution
 ./bl status 12                      # rounds and the steps that are not ok
@@ -29,48 +29,52 @@ cd pg/benchlab
 
 ## Runbooks
 
-```json
-{
-  "name": "paired_ycsb_b",
-  "description": "CLOCK vs a version, counterbalanced",
-  "scratch": false,
-  "workloads": ["ycsb_b"],
-  "benchbase": {"time": 300},
-  "benchbase_per_workload": {"ycsb_b": {"terminals": 4}},
-  "arms": {
-    "A": {"label": "clock", "target": "base"},
-    "B": {"label": "pbm", "target": "pbm_all_2026_12_02_15_08", "params": {"shared_buffers": "256MB"}}
-  },
-  "order": "ABBAAB",
-  "setup": [],
-  "round": ["restore_snapshot", "start_server", "reset_stats", "run_benchbase",
-            "collect_stats", "stop_server", "check_log", "extract_metrics"],
-  "teardown": ["stop_server"]
-}
+A runbook is a YAML file with a **visible list of steps**. Nothing is implicit except the final `stop_server`.
+
+```yaml
+description: Compare a version with the baseline
+scratch: false
+vars:                                  # replace at run time: bl run x --set seconds=60
+  version: pbm_all_2026_12_02_15_08
+  seconds: 300
+steps:
+  - run: ./my_script.sh ${version}     # any shell command, run with bash from pg/
+  - repeat:
+      as: target
+      each: [base, "${version}", "${version}", base]
+      steps:
+        - restore_snapshot: ycsb_b     # opens a measured round
+        - start_server: ${target}      # what the round measures
+        - reset_stats
+        - run: psql -c "select 1"      # points at the round's server
+        - run_benchbase:
+            time: ${seconds}
+        - collect_stats
+        - stop_server
+        - check_log
+        - extract_metrics              # sends the round to the comparison
+finally:                               # always runs; default: [stop_server]
+  - stop_server
 ```
 
-| Key | Meaning |
+**Steps**
+
+| Form | Meaning |
 |---|---|
-| `workloads` | Names from `catalog/workloads.json` (`ycsb_b`, `ycsb_a`, `tpcc`, `tpch`, `tpch_q1q6`, `tpch_micro`, `tpch_mixed`). Rounds repeat the order for each workload. |
-| `arms` | One capital letter each. `target` is `base` or a compiled version name. `params` are PostgreSQL settings passed at start (`-c key=value`, last wins over `config/benchmark_pg.conf` and the version's frozen params). |
-| `order` | The sequence of arms, e.g. `A`, `AAA`, `ABBAAB`. Default: each arm once. |
-| `benchbase`, `benchbase_per_workload` | XML overrides: `terminals`, `time`, `warmup`, `weights`, `rate`, `randomSeed`, `selectivity`, `serial`. They change the condition (see below). |
-| `round` | Steps of every round. Default: the 8 standard steps above. |
-| `setup`, `teardown` | Steps before the rounds and after them. Teardown always runs, also after a failure or a cancel. Default teardown: `stop_server`. |
-| `scratch` | `true` for temporary tests: kept out of official results, deleted by `bl purge-scratch`. Also `bl run ... --scratch`. |
+| `run: <command>` | Shell command. Use `run: \|` for several lines. Inside a round, `psql` and other binaries are the target's and already connect to it, and `BL_*` variables are set. |
+| `restore_snapshot: <workload>` | Opens a round (`./bl workloads`). The round lasts until the next one or the end of the `repeat` iteration. |
+| `start_server: <target>` | `base` or a compiled version. Long form: `{target, params, label}`; `params` are PostgreSQL settings (`-c key=value`). |
+| `run_benchbase:` | Optional XML overrides: `terminals`, `time`, `warmup`, `weights`, `rate`, `randomSeed`, `selectivity`, `serial`. One per round. |
+| `<action>` or `<action>: {params}` | Any action of the catalog (`./bl actions`); `name@2` pins a version. |
+| `repeat` | `times: N`, or `each: [...]` with `as: name` (default `item`). Items may be mappings, whose keys become variables. `${i}` is the iteration. |
 
-A step is `"name"` (latest version), `"name@2"` (a pinned version), or an object:
+Next to a step you may add `label`, `on_failure: stop|continue`, `retries` and `timeout_s`.
 
-```json
-{"action": "shell", "label": "warm_cache", "params": {"cmd": "echo $BL_TARGET"},
- "on_failure": "stop", "retries": 0, "timeout_s": 600}
-```
+**Variables.** `${name}` is replaced by a value from `vars` or `repeat`. Inside `run`, unknown names are left to the shell. Quote `"${name}"` inside `[...]` or `{...}`. Only `true`/`false` are booleans, so `on`/`off` stay text.
 
-- `on_failure: continue` lets the execution go on. That step does not fail its round.
-- `retries` runs the step again before giving up.
-- `timeout_s` kills the step's whole process group.
+A server target must exist when the execution is created, so compiling a version and measuring it are two executions.
 
-Runbooks shared by the team live in `runbooks/`. A runbook file can also live anywhere (`bl run /path/file.json`), which is handy for quick tests.
+`./bl check <runbook> [--set k=v]` shows every step exactly as it will run, without running anything. Shared runbooks live in `runbooks/`; `bl run /path/file.yaml` also works.
 
 ## Actions
 
@@ -154,12 +158,12 @@ pg/benchlab/                 (Git)
   benchlab/                  Python package: store (SQLite), runbook, runner, ingest, compare, cli
   actions/*.sh               action scripts
   catalog/                   actions.json, workloads.json, metrics.json, settings.json
-  runbooks/*.json            shared runbooks
+  runbooks/*.yaml            shared runbooks
   web/                       Flask app (read-only), templates, static, run.sh
   data/                      runtime data, ignored by Git (BENCHLAB_HOME overrides it)
     state.sqlite             executions, rounds, steps, metrics, settings
     web_5050.log, .pid       web app log and process id
-    runs/<id>_<runbook>/     runbook.json, spec.json, runner.log, logs/<step>.out|.err,
+    runs/<id>_<runbook>/     runbook.yaml, spec.json, runner.log, logs/<step>.out|.err,
                              rounds/<seq>_<workload>_<arm>/  (BenchBase output, pg stats, server.log,
                                                               settings.tsv, start.json, metrics.json)
 ```

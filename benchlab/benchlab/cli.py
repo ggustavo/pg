@@ -38,30 +38,59 @@ def _line(con, ex):
             f" {_short_time(ex['created_at'])}{msg}")
 
 
+def _sets(a):
+    out = {}
+    for item in a.set or []:
+        k, eq, v = item.partition("=")
+        if not eq:
+            sys.exit(f"--set {item}: use name=value")
+        out[k] = v
+    return out
+
+
+def _cmd_text(action, params):
+    if action == "shell":
+        text = " ".join(params["cmd"].split())
+    else:
+        text = " ".join(f"{k}={v}" for k, v in params.items())
+    return text if len(text) <= 70 else text[:67] + "..."
+
+
 def cmd_check(a):
-    spec = runbook.expand(runbook.find(a.runbook), scratch=True if a.scratch else None)
-    print(f"runbook {spec['name']} OK{' (scratch)' if spec['scratch'] else ''}")
-    print(f"setup: {[s['action'] for s in spec['setup']]}")
-    print(f"round: {[s['action'] + '@' + str(s['action_version']) for s in spec['round']]}")
-    print(f"teardown: {[s['action'] for s in spec['teardown']]}")
-    n = len(spec["setup"]) + len(spec["rounds"]) * len(spec["round"]) + len(spec["teardown"])
-    print(f"{len(spec['rounds'])} rounds, {n} steps, order {spec['order']}")
-    for i, r in enumerate(spec["rounds"], 1):
-        p = compare.describe_params(r["arm"]["params"])
-        o = compare.describe_params(r["overrides"])
-        print(f"  round {i}: {r['workload']['name']} {r['arm']['key']}={r['arm']['label']} target={r['arm']['target']}"
-              + (f" params: {p}" if p else "") + (f" benchbase: {o}" if o else ""))
+    spec = runbook.expand(runbook.find(a.runbook), scratch=True if a.scratch else None, overrides=_sets(a))
+    print(f"runbook {spec['name']} OK{' (scratch)' if spec['scratch'] else ''}: "
+          f"{len(spec['rounds'])} rounds, {len(spec['steps'])} steps")
+    if spec["vars"]:
+        print("vars: " + " ".join(f"{k}={v}" for k, v in spec["vars"].items()))
+    last = None
+    for seq, s in enumerate(spec["steps"], 1):
+        if s["final"] and last != "final":
+            print("  finally")
+            last = "final"
+        elif not s["final"] and s["round"] is not None and s["round"] != last:
+            r = spec["rounds"][s["round"]]
+            p = compare.describe_params(r["arm"]["params"])
+            o = compare.describe_params(r["overrides"])
+            print(f"  round {s['round'] + 1}: {r['workload']['name']} {r['arm']['key']}={r['arm']['label']}"
+                  f" target={r['arm']['target']}" + (f" params: {p}" if p else "") + (f" benchbase: {o}" if o else "")
+                  + ("" if r["metrics"] else " (no extract_metrics: nothing goes to the comparison)"))
+            last = s["round"]
+        elif not s["final"] and s["round"] is None:
+            last = None
+        action = "run" if s["action"] == "shell" else s["action"]
+        print(f"    {seq:>3} {action:<18} {_cmd_text(s['action'], s['params'])}".rstrip())
     return spec
 
 
 def cmd_run(a):
-    spec = runbook.expand(runbook.find(a.runbook), scratch=True if a.scratch else None)
+    spec = runbook.expand(runbook.find(a.runbook), scratch=True if a.scratch else None, overrides=_sets(a))
     con = store.connect()
     eid = runbook.create_execution(con, spec, owner=a.owner)
     runner.spawn(eid)
     busy = store.rows(con, "SELECT id FROM executions WHERE id!=? AND status IN ('queued','running')", eid)
     queue = f"; waits for #{', #'.join(str(r['id']) for r in busy)}" if busy else ""
-    print(f"started #{eid} {spec['name']}{' [scratch]' if spec['scratch'] else ''}: {len(spec['rounds'])} rounds{queue}")
+    print(f"started #{eid} {spec['name']}{' [scratch]' if spec['scratch'] else ''}: "
+          f"{len(spec['rounds'])} rounds, {len(spec['steps'])} steps{queue}")
     print(f"follow: bl status {eid}")
 
 
@@ -82,23 +111,28 @@ def cmd_status(a):
         rc = f" rc={s['exit_code']}" if s["exit_code"] not in (None, 0) else ""
         note = f" ({s['note']})" if s["note"] else ""
         tries = f" try {s['attempts']}" if s["attempts"] > 1 else ""
-        return f"    {s['seq']:>3} {s['name']:<18} {s['status']}{rc}{tries}{note}"
+        cmd = f"  $ {_cmd_text(s['action'], json.loads(s['params']))}" if s["action"] == "shell" else ""
+        return f"    {s['seq']:>3} {s['name']:<18} {s['status']}{rc}{tries}{note}{cmd}"
 
-    for s in [s for s in steps if s["phase"] == "setup"]:
-        print(step_line(s))
-    for r in rounds.values():
-        rs = [s for s in steps if s["round_id"] == r["id"]]
-        ok = sum(1 for s in rs if s["status"] == "ok")
+    shown = set()
+    for s in steps:
+        if not s["round_id"]:
+            print(step_line(s))
+            continue
+        if s["round_id"] in shown:
+            continue
+        shown.add(s["round_id"])
+        r = rounds[s["round_id"]]
+        rs = [x for x in steps if x["round_id"] == r["id"]]
+        ok = sum(1 for x in rs if x["status"] == "ok")
         inv = f" INVALID: {r['invalid_reason']}" if r["invalid"] else ""
         cond = f" cond={r['condition_key']}" if r["condition_key"] else ""
         print(f"  round {r['seq']:>2} {r['workload']} {r['arm']}={r['arm_label']} {r['status']} {ok}/{len(rs)}"
               f" steps {rs[0]['seq']}-{rs[-1]['seq']}{cond}{inv}")
         if a.verbose or r["status"] in ("failed", "running"):
-            for s in rs:
-                if a.verbose or s["status"] != "ok":
-                    print(step_line(s))
-    for s in [s for s in steps if s["phase"] == "teardown"]:
-        print(step_line(s))
+            for x in rs:
+                if a.verbose or x["status"] != "ok":
+                    print(step_line(x))
     failed = [s for s in steps if s["status"] == "failed" and s["on_failure"] == "stop"] or \
         [s for s in steps if s["status"] == "failed"]
     if failed:
@@ -158,7 +192,8 @@ def cmd_reset(a):
     ex = _ex(con, a.id)
     _not_active(ex)
     if a.reload:
-        spec = runbook.expand(ex["source"], scratch=bool(ex["scratch"]))
+        spec = runbook.expand(ex["source"], scratch=bool(ex["scratch"]),
+                              overrides=json.loads(ex["spec"]).get("set"))
     else:
         spec = json.loads(ex["spec"])
     runner.wipe(con, a.id, spec)
@@ -249,13 +284,12 @@ def cmd_ingest(a):
 
 def cmd_list(a):
     if a.what == "runbooks":
-        for f in sorted(os.listdir(paths.RUNBOOKS_DIR)):
-            if f.endswith(".json"):
-                try:
-                    d = runbook.load(os.path.join(paths.RUNBOOKS_DIR, f)).get("description", "")
-                except runbook.RunbookError as e:
-                    d = f"INVALID: {e}"
-                print(f"{f[:-5]:<32} {d}")
+        for name, path in runbook.names():
+            try:
+                d = runbook.load(path).get("description", "")
+            except runbook.RunbookError as e:
+                d = f"INVALID: {e}"
+            print(f"{name:<32} {d}")
     elif a.what == "actions":
         for name, versions in sorted(catalog.actions().items()):
             v = max(versions)
@@ -292,11 +326,13 @@ def main(argv=None):
     s = sub.add_parser("check", help="validate a runbook and show its rounds")
     s.add_argument("runbook")
     s.add_argument("--scratch", action="store_true")
+    s.add_argument("--set", action="append", metavar="VAR=VALUE", help="replace a value of vars (repeatable)")
     s.set_defaults(fn=cmd_check)
     s = sub.add_parser("run", help="create an execution of a runbook and start it in the background")
     s.add_argument("runbook")
     s.add_argument("--owner", help="agent responsible for this execution")
     s.add_argument("--scratch", action="store_true", help="temporary: kept out of official results")
+    s.add_argument("--set", action="append", metavar="VAR=VALUE", help="replace a value of vars (repeatable)")
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("status", help="list executions, or show one")
     s.add_argument("id", nargs="?", type=int)

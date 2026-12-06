@@ -194,9 +194,15 @@ def execution(eid):
                  " ('bb.throughput','bb.lat_p95_ms','db.hit_pct','req.blocks_read','req.cpu_us')", r["id"])}
         rounds.append({"r": r, "steps": rs, "params": json.loads(r["params"]), "m": m})
     spec = json.loads(ex["spec"])
-    return render_template("execution.html", s=exec_summary(con, ex), ex=ex, rounds=rounds,
-                           setup=[s for s in steps if s["phase"] == "setup"],
-                           teardown=[s for s in steps if s["phase"] == "teardown"], spec=spec,
+    # Steps in the order they run: blocks of one round, or of commands outside rounds
+    by_id = {x["r"]["id"]: x for x in rounds}
+    blocks = []
+    for st in steps:
+        kind = "finally" if st["phase"] == "teardown" else (st["round_id"] or "commands")
+        if not blocks or blocks[-1]["kind"] != kind:
+            blocks.append({"kind": kind, "round": by_id.get(st["round_id"]), "steps": []})
+        blocks[-1]["steps"].append(st)
+    return render_template("execution.html", s=exec_summary(con, ex), ex=ex, rounds=rounds, blocks=blocks, spec=spec,
                            describe=compare.describe_params, page="executions")
 
 
@@ -221,22 +227,20 @@ def step_log(eid, seq):
 @app.route("/runbooks")
 def runbooks():
     items = []
-    if os.path.isdir(paths.RUNBOOKS_DIR):
-        for f in sorted(os.listdir(paths.RUNBOOKS_DIR)):
-            if f.endswith(".json"):
-                try:
-                    rb = runbook.load(os.path.join(paths.RUNBOOKS_DIR, f))
-                    items.append({"name": f[:-5], "description": rb.get("description", ""), "scratch": rb.get("scratch")})
-                except runbook.RunbookError as e:
-                    items.append({"name": f[:-5], "description": f"invalid: {e}", "scratch": None})
+    for name, path in runbook.names():
+        try:
+            rb = runbook.load(path)
+            items.append({"name": name, "description": rb.get("description", ""), "scratch": rb.get("scratch")})
+        except runbook.RunbookError as e:
+            items.append({"name": name, "description": f"invalid: {e}", "scratch": None})
     return render_template("runbooks.html", items=items, page="runbooks")
 
 
 @app.route("/runbooks/<name>")
 def runbook_view(name):
     try:
-        path = runbook.find(os.path.join(paths.RUNBOOKS_DIR, os.path.basename(name) + ".json"))
-    except runbook.RunbookError:
+        path = dict(runbook.names())[name]
+    except KeyError:
         abort(404)
     with open(path, encoding="utf-8") as f:
         text = f.read()

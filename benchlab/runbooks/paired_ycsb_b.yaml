@@ -1,0 +1,18 @@
+description: Official paired comparison on YCSB-B, baseline CLOCK vs a version, counterbalanced ABBAAB.
+vars:
+  version: pbm_all_2026_12_02_15_08
+  seconds: 300
+steps:
+  - repeat:
+      as: target
+      each: [base, "${version}", "${version}", base, base, "${version}"]
+      steps:
+        - restore_snapshot: ycsb_b
+        - start_server: ${target}
+        - reset_stats
+        - run_benchbase:
+            time: ${seconds}
+        - collect_stats
+        - stop_server
+        - check_log
+        - extract_metrics

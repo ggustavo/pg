@@ -4,7 +4,7 @@ Infrastructure to compile, run and compare PostgreSQL 19 builds with new buffer 
 
 - **PG19_BASE** (port 5432) is the untouched baseline (`REL_19_STABLE`).
 - **Named versions** of new approaches are frozen builds of `PG19_NEW` and run on port 5433.
-- Experiments are defined and run with **[benchlab](benchlab/README.md)**: JSON runbooks, versioned actions, a background runner and a read-only comparison page on port 5050.
+- Experiments are defined and run with **[benchlab](benchlab/README.md)**: YAML runbooks (visible step lists with variables), versioned actions, a background runner and a read-only comparison page on port 5050.
 
 ## Layout
 
@@ -25,7 +25,7 @@ Outside this repository: `../legacy_experiments/` holds the batteries measured b
 ## Prerequisites (Linux)
 
 ```bash
-sudo apt install build-essential libreadline-dev zlib1g-dev bison flex git python3 python3-venv zstd openjdk-17-jdk maven
+sudo apt install build-essential libreadline-dev zlib1g-dev bison flex git python3 python3-venv python3-yaml zstd openjdk-17-jdk maven
 ```
 
 ## Setup

@@ -1,0 +1,22 @@
+description: Runtime parameter sweep, the same binary with three shared_buffers sizes, 3 rounds each, interleaved.
+vars:
+  target: base
+  sizes: [128MB, 256MB, 512MB, 512MB, 128MB, 256MB, 256MB, 512MB, 128MB]
+  seconds: 300
+steps:
+  - repeat:
+      as: size
+      each: ${sizes}
+      steps:
+        - restore_snapshot: ycsb_b
+        - start_server:
+            target: ${target}
+            params:
+              shared_buffers: ${size}
+        - reset_stats
+        - run_benchbase:
+            time: ${seconds}
+        - collect_stats
+        - stop_server
+        - check_log
+        - extract_metrics

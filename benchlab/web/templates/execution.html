@@ -30,14 +30,10 @@
   <dt>Progress</dt><dd>{{ s.done }}/{{ s.total }} steps ok{% if s.failed %}, {{ s.failed }} failed{% endif %}{% if s.current %} · running step {{ s.current.seq }} {{ s.current.name }}{% endif %}</dd>
   {% if ex.message %}<dt>Message</dt><dd class="error">{{ ex.message }}</dd>{% endif %}
   <dt>Folder</dt><dd><code>{{ ex.dir }}</code></dd>
-  <dt>Order · runbook file</dt><dd>{{ spec.order }} · <code>{{ ex.source }}</code></dd>
+  <dt>Runbook file</dt><dd><code>{{ ex.source }}</code></dd>
+  {% if spec.vars %}<dt>Variables</dt><dd>{% for k, v in spec.vars.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</dd>{% endif %}
   <dt>Agent commands</dt><dd><code>bl status {{ ex.id }}</code> · <code>bl resume {{ ex.id }} --from N</code> · <code>bl reset {{ ex.id }} [--reload]</code> · <code>bl delete {{ ex.id }}</code></dd>
 </dl>
-
-{% if setup %}
-<h2>Setup</h2>
-<table class="list steps"><tbody>{{ step_rows(setup) }}</tbody></table>
-{% endif %}
 
 {% if rounds %}
 <h2>Rounds</h2>
@@ -59,17 +55,18 @@
   </tbody>
 </table>
 
-<h2>Steps</h2>
-{% for x in rounds %}
-<details class="round" {{ 'open' if x.r.status in ('failed', 'running') }}>
-  <summary>Round {{ x.r.seq }} · {{ x.r.workload }} · {{ x.r.arm_label }} {{ badge(x.r.status) }} <span class="muted">steps {{ x.steps[0].seq }}–{{ x.steps[-1].seq }} · <code>{{ x.r.dir }}</code></span></summary>
-  <table class="list steps"><tbody>{{ step_rows(x.steps) }}</tbody></table>
-</details>
-{% endfor %}
 {% endif %}
 
-{% if teardown %}
-<h2>Teardown <span class="muted small">(always runs)</span></h2>
-<table class="list steps"><tbody>{{ step_rows(teardown) }}</tbody></table>
-{% endif %}
+<h2>Steps</h2>
+{% for b in blocks %}
+  {% if b.round %}{% set x = b.round %}
+  <details class="round" {{ 'open' if x.r.status in ('failed', 'running') }}>
+    <summary>Round {{ x.r.seq }} · {{ x.r.workload }} · {{ x.r.arm_label }} {{ badge(x.r.status) }} <span class="muted">steps {{ b.steps[0].seq }}–{{ b.steps[-1].seq }} · <code>{{ x.r.dir }}</code></span></summary>
+    <table class="list steps"><tbody>{{ step_rows(b.steps) }}</tbody></table>
+  </details>
+  {% else %}
+    {% if b.kind == 'finally' %}<h3>Finally <span class="muted small">(always runs)</span></h3>{% endif %}
+    <table class="list steps"><tbody>{{ step_rows(b.steps) }}</tbody></table>
+  {% endif %}
+{% endfor %}
 {% endblock %}

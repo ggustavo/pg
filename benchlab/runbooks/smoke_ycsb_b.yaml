@@ -1,0 +1,15 @@
+description: Quick check of a version with one short YCSB-B round (scratch).
+scratch: true
+vars:
+  version: pbm_all_2026_12_02_15_08
+  seconds: 30
+steps:
+  - restore_snapshot: ycsb_b
+  - start_server: ${version}
+  - reset_stats
+  - run_benchbase:
+      time: ${seconds}
+  - collect_stats
+  - stop_server
+  - check_log
+  - extract_metrics
