@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge %}
+{% block title %}#{{ ex.id }} {{ ex.runbook }}{% endblock %}
+
+{% macro step_rows(steps) %}
+{% for st in steps %}
+<tr class="step st-row-{{ st.status }}">
+  <td class="num">{{ st.seq }}</td>
+  <td>{{ st.name }}{% if st.name != st.action %} <span class="muted">({{ st.action }})</span>{% endif %} <span class="muted">@{{ st.action_version }}</span>{% if st.safe_point %} <span class="tag" title="resume restarts the round here">safe</span>{% endif %}</td>
+  <td>{{ badge(st.status) }}{% if st.attempts > 1 %} <span class="muted">try {{ st.attempts }}</span>{% endif %}</td>
+  <td class="num">{{ '' if st.exit_code is none else st.exit_code }}</td>
+  <td class="num">{{ st.started_at | when }}</td>
+  <td class="num">{{ duration(st.started_at, st.ended_at) if st.started_at else '' }}</td>
+  <td><a href="/executions/{{ ex.id }}/steps/{{ st.seq }}/log">out</a> · <a href="/executions/{{ ex.id }}/steps/{{ st.seq }}/log?err=1">err</a></td>
+  <td class="msg">{{ st.note or '' }}{% if st.params != '{}' %} <code>{{ st.params }}</code>{% endif %}</td>
+</tr>
+{% endfor %}
+{% endmacro %}
+
+{% block body %}
+<div class="row">
+  <h1>#{{ ex.id }} {{ ex.runbook }}</h1>
+  {{ badge(s.status) }}
+  {% if ex.scratch %}<span class="tag">scratch</span>{% endif %}
+</div>
+<dl class="meta">
+  <dt>Description</dt><dd>{{ ex.description or '—' }}</dd>
+  <dt>Owner</dt><dd>{{ ex.owner or '—' }}</dd>
+  <dt>Created · started · ended</dt><dd>{{ ex.created_at | when }} · {{ ex.started_at | when }} · {{ ex.ended_at | when }} ({{ duration(ex.started_at, ex.ended_at) }})</dd>
+  <dt>Progress</dt><dd>{{ s.done }}/{{ s.total }} steps ok{% if s.failed %}, {{ s.failed }} failed{% endif %}{% if s.current %} · running step {{ s.current.seq }} {{ s.current.name }}{% endif %}</dd>
+  {% if ex.message %}<dt>Message</dt><dd class="error">{{ ex.message }}</dd>{% endif %}
+  <dt>Folder</dt><dd><code>{{ ex.dir }}</code></dd>
+  <dt>Order · runbook file</dt><dd>{{ spec.order }} · <code>{{ ex.source }}</code></dd>
+  <dt>Agent commands</dt><dd><code>bl status {{ ex.id }}</code> · <code>bl resume {{ ex.id }} --from N</code> · <code>bl reset {{ ex.id }} [--reload]</code> · <code>bl delete {{ ex.id }}</code></dd>
+</dl>
+
+{% if setup %}
+<h2>Setup</h2>
+<table class="list steps"><tbody>{{ step_rows(setup) }}</tbody></table>
+{% endif %}
+
+{% if rounds %}
+<h2>Rounds</h2>
+<table class="list">
+  <thead><tr><th>#</th><th>Workload</th><th>Arm</th><th>Target</th><th>Params</th><th>Status</th><th class="num">Throughput</th><th class="num">p95 ms</th><th class="num">Hit %</th><th class="num">Blocks read/req</th><th class="num">CPU µs/req</th><th>Condition</th></tr></thead>
+  <tbody>
+  {% for x in rounds %}{% set r = x.r %}
+    <tr class="{{ 'invalid' if r.invalid }}">
+      <td class="num">{{ r.seq }}</td><td>{{ r.workload }}</td><td>{{ r.arm }} · {{ r.arm_label }}</td><td>{{ r.target }}</td>
+      <td><code>{{ describe(x.params) or '—' }}</code></td>
+      <td>{{ badge(r.status) }}{% if r.invalid %} <span class="tag bad" title="{{ r.invalid_reason }}">invalid</span>{% endif %}</td>
+      <td class="num">{{ x.m.get('bb.throughput') | num }}</td><td class="num">{{ x.m.get('bb.lat_p95_ms') | num }}</td>
+      <td class="num">{{ x.m.get('db.hit_pct') | num(3) }}</td><td class="num">{{ x.m.get('req.blocks_read') | num }}</td>
+      <td class="num">{{ x.m.get('req.cpu_us') | num }}</td>
+      <td>{% if r.condition_key %}<a href="/compare?c={{ r.condition_key }}@{{ ex.id }}">{{ r.condition_key }}</a>{% else %}—{% endif %}</td>
+    </tr>
+    {% if r.invalid %}<tr class="invalid"><td></td><td colspan="11" class="msg">invalid: {{ r.invalid_reason }}</td></tr>{% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Steps</h2>
+{% for x in rounds %}
+<details class="round" {{ 'open' if x.r.status in ('failed', 'running') }}>
+  <summary>Round {{ x.r.seq }} · {{ x.r.workload }} · {{ x.r.arm_label }} {{ badge(x.r.status) }} <span class="muted">steps {{ x.steps[0].seq }}–{{ x.steps[-1].seq }} · <code>{{ x.r.dir }}</code></span></summary>
+  <table class="list steps"><tbody>{{ step_rows(x.steps) }}</tbody></table>
+</details>
+{% endfor %}
+{% endif %}
+
+{% if teardown %}
+<h2>Teardown <span class="muted small">(always runs)</span></h2>
+<table class="list steps"><tbody>{{ step_rows(teardown) }}</tbody></table>
+{% endif %}
+{% endblock %}

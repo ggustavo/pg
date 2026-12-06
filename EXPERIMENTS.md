@@ -1,77 +1,78 @@
-# Pesquisa de gerenciamento de buffer no PostgreSQL 19: resumo único
+# Buffer Management Research on PostgreSQL 19: Official Summary
 
-Atualizado em 01/12. Leia este arquivo primeiro; índice dos experimentos e baterias: `Shared/experiments/index.md`. Os resultados anteriores (máquina de 2 vCPUs) foram excluídos a pedido do usuário; nenhum número antigo vale como referência.
+Updated on 2026-12-06. Read this file first.
 
-## Objetivo e regras de comparação
-- Criar uma nova política de gerenciamento de buffer (linha CLOCK / EBRES / PBM) para artigo. O PostgreSQL é só o motor de validação.
-- Cada experimento parte da base limpa `f8d8ce3e23`, compara com parâmetros idênticos e só acrescenta GUCs (parâmetros) da própria abordagem.
-- Cargas (pedido do usuário em 01/12): `ycsb` (B) decide; `tpcc` e `tpch` só para candidato promissor.
+New experiments run through **benchlab** (`benchlab/README.md`): runbooks, executions and the comparison page on port 5050. Every experiment before 2026-12-06 was measured with the older scripts (`4_benchbase_test.sh`, `5_battery.sh`, `6_paired.sh` and ad hoc battery scripts). Their batteries now live in `Shared/legacy_experiments/` (index: `Shared/legacy_experiments/index.md`) and are not imported into benchlab.
 
-## Estado atual
-| Item | Situação |
+## Goal and fair-comparison rules
+- Design a **new, original buffer replacement policy** (in the CLOCK / EBRES / PBM line) for a research paper. PostgreSQL is only the validation engine.
+- Every new policy starts from the clean commit `f8d8ce3e23` (`PG19_BASE`). It adds only its own GUC parameters, off by default (off = identical to the baseline).
+- **No warm-up (`<warmup>0</warmup>`)**: disk counters, throughput and latency cover the same window from a cold cache.
+- **Workload priority**: YCSB-B decides the triage; TPC-C and TPC-H are for promising candidates.
+- **Versions and parameters** (user decision, 2026-12-06): a version is a frozen binary with a description, its branch and commit. Runtime parameters (for example `shared_buffers`) may vary per runbook arm. benchlab records them per round and they are part of the condition that groups rounds, so different values are never averaged together.
+
+## Current state
+| Item | State |
 |---|---|
-| Base de comparação | `PG19_BASE`, commit `f8d8ce3e23` |
-| Resultados válidos | **PBM (02/12, sem aquecimento, HEAD `b50557480e`)**: 4 baterias ABBAAB em `Shared/experiments/` (`ycsb_b/scale_factor_1000/ex_2026-12-02_1532_EXP08_off-vs-all`, `tpch/scale_factor_1/ex_2026-12-02_1641_EXP08_off-vs-all`, `ycsb_b/scale_factor_1000/ex_2026-12-02_1655_EXP08_nostack-vs-all`, `tpch/scale_factor_1/ex_2026-12-02_1730_EXP08_nostack-vs-all`; `summary.md` e `summary_antigo_make5.md` em cada uma; lista em `Shared/experiments/index.md`). Base de 01/12: só o TPC-H (sem aquecimento). Rodadas de YCSB e TPC-C com aquecimento de 60 s foram apagadas a pedido do usuário (inclusive a base de 01/12): YCSB-B e TPC-C **sem base nova** (não liberada; fica para antes dos experimentos da nova política) |
-| Versões compiladas | **Atuais (HEAD `b50557480e`, ramo `pbm-port`, sem cassert)**: `pbm_off_2026_12_02_15_06` (`pbm_enabled=off`), `pbm_all_2026_12_02_15_08` (`pbm_enabled=on` + `pbm_empty_stack=on`, baseline do artigo), `pbm_all_nostack_2026_12_02_15_10` (`pbm_enabled=on` + `pbm_empty_stack=off`). As versões antigas de 02/12 (`pbm_off_…04_41`, `pbm_all_…04_43`, `pbm_bgw_…11_35`) foram apagadas a pedido do usuário |
-| Branch `PG19_NEW` no GitHub | contém o `EXP-03` (fora da linhagem); não juntar nada nela sem perguntar |
-| Dados de teste | 3 pacotes congelados em `snapshots/`, gerados em 01/12 (não recriar sem pedido do usuário) |
-| Próximo passo | Backlog em `Shared/research/plans/ORDEM.md`: `ORG-01` concluído (02/12); próximo **`ORG-02`** (painel: grupos, médias e incerteza), depois **`EXP-08-PBM-VALIDADE`** (ameaças à validade do porte). Política nova (ex-`EXP-09-BAC`) é só ideia, fora do backlog. `perf` (C1) não liberado pelo usuário (02/12) |
+| Clean baseline (CLOCK) | `PG19_BASE`, commit `f8d8ce3e23` (port 5432) |
+| PBM baseline on PG19 | `PG19_NEW`, branch `pbm-port`, commit `b50557480e` (port 5433). Validated and closed (`pbm_off_2026_12_02_15_06`, `pbm_all_2026_12_02_15_08`, `pbm_all_nostack_2026_12_02_15_10`) |
+| Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
+| Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
+| Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
+| Next step | EXP-09 done: port validated only on point-access workloads (2 of 5 by the criterion). EXP-10 done (D0–D3): the serial TPC-H divergence comes from the environment (parallel workers + Linux cache); in the same environment PBM19 repeats the original (unstable, +3.95 % × +6.5 % of pages). H0 and H2 rejected, H1 and H3 confirmed. Next: user's decision. Details in `research/analyses/01-baseline-clock-vs-pbm.md` §6 |
 
-## Versões nomeadas
-- Compilar: `./2_compile.sh <nome>` gera `<nome>_AAAA_MM_DD_HH_MM` (hora UTC da compilação) do código que estiver em `PG19_NEW`, com build limpo.
-- Cada versão congela binários, commit e parâmetros (`benchmark_pg_new.conf`). Parâmetro diferente = nova versão.
-- Medir: `./5_battery.sh <base|versao>` (bateria) ou `./4_benchbase_test.sh <carga> <base|versao> [--smoke]` (uma rodada).
-- Base e versões usam os mesmos pacotes de dados: abordagens não podem mudar o formato em disco.
+## Operating protocol
+- **Build (`PG-Dev`, `./2_compile.sh <name> --description "..."`)**: creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchmark_pg_new.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
+- **Measurement (benchlab runbooks)**: every round restores `data/` from the frozen package (SHA-256 checked), resets the statistics, runs BenchBase, collects the counters and checks the server log. See `benchlab/README.md`.
+- **Common configuration (`benchmark_pg.conf`)**: `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`, `log_checkpoints=on`; `io_method=worker` is the server default.
+- **CPU split and lock**: PostgreSQL on cores 0–1; BenchBase, agents, the runner and the web app on cores 2–3. One build or measurement at a time under `/tmp/pg_benchbase_openbot.lock` (never PG19 and PG14 at the same time).
 
-## Protocolo de medição
-- Responsável pelos experimentos e scripts: Bench-Ops.
-- Dados: um pacote por carga (`data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`), gerado uma única vez com a base (`./3_create_snapshot.sh all`): cluster novo, carga, `VACUUM (FREEZE, ANALYZE)`, `CHECKPOINT`, desligamento limpo, `tar`+`zstd`, SHA-256, somente leitura. Nunca apagar nem recriar sem pedido do usuário.
-- Antes de cada rodada (automático): desligar, apagar `data/` inteira, conferir o SHA-256, descompactar, `sync`, ligar e zerar estatísticas. Depois: desligar e guardar o `server.log` no resultado.
-- Comum a todos os alvos (`benchmark_pg.conf`): `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`; `io_method=worker`.
-- CPU (4 vCPUs): PostgreSQL nos cores 0 e 1; BenchBase nos cores 2 e 3, junto com os agentes (`lib_targets.sh` e `/etc/systemd/system/openbot.service.d/cpu-affinity.conf`). Cada rodada grava `cpu_affinity.txt`.
-- Uma instância por vez, sob a trava `/tmp/pg_benchbase_openbot.lock` (a bateria segura a trava do começo ao fim).
-- YCSB-B: `scalefactor=1000`, Zipf 0,99, pesos `95,0,0,5,0,0`, 4 terminais, **sem aquecimento** (`<warmup>0</warmup>`, decisão do usuário em 02/12), medição 300 s. TPC-C: 10 armazéns, 4 terminais, sem aquecimento, 300 s. TPC-H: SF 1, 22 consultas em série. XML em `benchbase-postgres/config/postgres/sample_*`, fora do Git.
-- Comparabilidade: o `summary.md` da bateria confere commit, pacote, assinatura do XML, CPUs e parâmetros. Só mudam os parâmetros da própria abordagem.
-
-## Referência da base
-- Bateria de 01/12 (`./5_battery.sh base`): commit `f8d8ce3e23`, sem `PANIC`/`TRAP`. Só o TPC-H ficou (5 rodadas, sem aquecimento): `Shared/experiments/tpch/scale_factor_1/ex_2026-12-01_1957_BASE_clock/` (`summary.md`). Análise: `Shared/research/analyses/BASE-analise.md`. Base não roda de novo sem autorização do usuário.
-- Pacotes: `data_ycsb_scale_factor_1000` (534,8 MB), `data_tpcc_scale_factor_10` (900,2 MB), `data_tpch_scale_factor_1` (1096,7 MB); SHA-256 e linhas por tabela em `snapshots/*.json`.
-
-| Carga | Vazão média ± desvio (CV) | p95 | Acerto no cache | Leituras de relação (total) | Escritas de relação (total) |
-|---|---|---|---|---|---|
-| TPC-H | 0,172 ± 0,003 consultas/s (1,49%) | 11,2 s | 60,67% | 4143873 | 101 |
-
-- Ruído medido: TPC-H com CV de cerca de 1,5%. YCSB-B e TPC-C da base de 01/12 (com aquecimento) foram apagados a pedido do usuário (02/12): não há referência da base para eles; no YCSB-B, usar o braço `pbm_off` de 02/12.
-- Leituras de relação (total) são as estáveis. As "leituras normal (client backend)" variam entre rodadas no TPC-H (CV 17,7%); causa não verificada (possivelmente leituras divididas entre processos de I/O com `io_method=worker`). Contadores incluem os 60 s de aquecimento interno do YCSB e do TPC-C.
-- YCSB e TPC-C usam `TRANSACTION_SERIALIZABLE`: o TPC-C tem centenas de milhares de erros de serialização por rodada (informado pelo Bench-Ops, não conferido por mim). Vale a mesma configuração para base e versões; decisão sobre mantê-la fica com o usuário.
-- A geração do pacote do TPC-H levou 91 min (carga lenta, causa não verificada); o usuário decidiu não corrigir, pois o pacote é gerado uma única vez.
-- Triagem de versões: 1 rodada; descarte imediato se estourar um limite com folga (limites a definir pela variação da referência); senão, mais 2 rodadas e decisão pela média das 3.
-
-## Armadilhas operacionais
-- Em `PG19_BASE`, não usar `make clean/distclean` nem `make check` na raiz: apagam os binários de referência (`tmp_install`).
-- Versões são sempre build limpo. `make check` e builds manuais em `PG19_NEW` não afetam versões já compiladas.
-- `benchmark_pg_new.conf` só pode conter GUCs existentes no código que será compilado.
-- Processos permanentes (painel) iniciam fora da trava, para não herdá-la.
-- `data/` é descartável: qualquer alteração manual some na próxima rodada.
-
-## Pendências
-- `EXP-08-PBM-PORT` (porte do PBM como linha de base, fora da linhagem): ramo `pbm-port`. Revisões 1 e 2 concluídas em 02/12 (planos `EXP-08-PBM-REVIEW.md` e `-2.md` em `Shared/research/plans/`; evidências em `Shared/research/reviews/`). Liberado para medir em 02/12: HEAD `8703af4834`, nenhum item B falhando (R2-F5, R2-R1/R2/R4, R2-G1); T7 216980 decisões 100% iguais; `make check` cassert 243/243. Medição: YCSB-B pareado `pbm_off`/`pbm_all` (ordem ABBAAB, sem rodar a base) e TPC-C/TPC-H só para detectar bug. **Bateria de 02/12 concluída, sem defeito do porte** (3ª revisão, `EXP-08-PBM-REVIEW-3.md`): YCSB-B pareado `pbm_all`−`pbm_off` (3 pares, IC95%): acerto +0,72 pp, leituras/req −9,3%, escritas de backend/req +194% (política herdada: o PBM devolve a vítima antes do relógio, o bgwriter fica sem trabalho, `buffers_clean`=0; original igual por leitura de código, não medido), escritas totais −28%, CPU/req e p95 não detectáveis, vazão só informativa (CV do controle 8,9%). TPC-C `pbm_all` 847 req/s (CV 17,7%), TPC-H 0,164 q/s, acerto 61,15%: só descrevem o `pbm_all` (sem par). `evictions_invalid` no TPC-H = colisão de `BufferAlloc` do PG19 + buffers nunca usados. Invariantes 0, sem estouros. A referência de 01/12 serve para checagem grossa (70% de vazão, 5 pp de acerto); a comparação fina usa o pareamento, porque a máquina variou em 02/12 (causa desconhecida).
-- `EXP-08-PBM-BGW` (confirmação, não é política nova do artigo): ramo `pbm-port`, HEAD `37aba8932c`, GUC `pbm_original_bgwriter` (padrão off) = `PinBuffer`/`SyncOneBuffer` do PBM original, para medir se as escritas de backend (+194% no `pbm_all`) são política herdada. Plano `EXP-08-PBM-REVIEW-4.md`; nenhum item B aberto (R1 C: conferir no par pelo `pg_stat_io` contexto vacuum); **medido em 02/12: CONFIRMA a hipótese (política herdada)**: par YCSB-B `pbm_all_2026_12_02_04_43` (A) → `pbm_bgw_2026_12_02_11_35` (B): `buffers_clean` B=4855 (A=0), escritas de backend/req 0,03462→0,03474 (+0,35%), acerto +0,01 pp, leituras/req +2,2%, CPU/req +4,4% (acompanha a queda de vazão de 3,5%, ruído), usagecount máx 1, inv=0, vacuum sem efeito (R1 fechado no YCSB-B). Um par só, sem IC; sem pendência B/C (parecer do Pesquisador). O original no PG14 continua só por leitura de código. Summary: `benchbase-postgres/results_batteries/2026-12-02_11-44-54_PBM_BGW_par_A_B/summary.md`. Critério usado: confirma se `buffers_clean`(B) ≤ 16384 e |Δ| escritas de backend/req ≤ 20%; hipótese alternativa se `buffers_clean` > 32768 e escritas de backend ≤ 50% do A; resto ambíguo → ABBA.
-- `EXP-08-PBM-REVIEW-5` (baseline PBM o mais próximo do original, decisão do usuário 02/12): ramo `pbm-port`, HEAD `b50557480e`. Com `pbm_enabled=on`: `usage_count` congelado, bgwriter do original, sem anéis (GUCs alternativas removidas); pilha de buffers vazios (`pbm_empty_stack`, padrão on, como a lista livre do original). Revisão de fidelidade (Pesquisador) sem item B aberto; `make check` cassert 243/243 (PBM off) e 242/243 com PBM on (falha esperada só do teste `stats`, 3 comparações que exigem anel); smokes YCSB/TPC-H 0 TRAP, replay 100% igual; R5b (índice, bitmap e paralelo vs original) 0 diferença bit a bit. Liberado para medir em 02/12: nova base YCSB-B sem aquecimento (5 rodadas); YCSB-B e TPC-H pareados `pbm_off`×`pbm_all` (ABBAAB, 6 rodadas); D1: `pbm_all` (pilha) × `pbm_all_nostack`. Plano `EXP-08-PBM-REVIEW-5.md`; sem aquecimento (`warmup 0`) em todas as medições.
-- **EXP-08 medição do `EXP-08-PBM-REVIEW-5` (02/12, sem defeito, parecer do Pesquisador na seção "5ª revisão — medição" de `Shared/research/reviews/EXP-08-review-fidelidade.md`)**: PBM − CLOCK (`pbm_all` − `pbm_off`, 3 pares, IC95%). YCSB-B: acerto +0,77 pp, leituras/req −10,6%, escritas de backend/req +219% (política herdada), escritas totais −27,8%, CPU/p95 não detectáveis, vazão só informativa (CV do controle 7,4%). TPC-H: acerto +0,52 pp, vazão −10,7%, CPU/consulta +21%, escritas totais −20%, leituras −1% (abaixo do piso). TPC-H classificado como C: característica provável do baseline (custo de contabilidade do PBM por expulsão, ~5–9 µs, e fim dos anéis); atribuição por `perf` pendente (C1). Pilha de buffers vazios (D1): nada acima dos pisos em YCSB-B nem TPC-H (fica pela fidelidade ao original). Notas: cabeçalho "300 s" do resumo do TPC-H está errado (a rodada é uma passada de 22 consultas, ~126 s); `regression.diffs` do R1 não guardado.
-- Ideia de política nova (ex-`EXP-09-BAC`), retirada do backlog pelo usuário em 02/12 (primeiro entender o PBM): `Shared/research/ideas/IDEIA-politica-BAC.md`. Não repassar.
-- PostgreSQL 14 / PBM original: **adiado pelo usuário em 01/12**. Nenhuma tarefa com PG14 (builds, porta 5434, pacotes novos, `pgbench`, âncora; saíram do EXP-08). Ideia registrada em `Shared/research/ideas/09-ideia-pg14-originais-adiada.md`.
-- Painel (`visualization/server.py`): aceita qualquer endereço, roda em modo de depuração e tem senha padrão no código.
-
-## Onde está cada coisa
-| Conteúdo | Local |
+## Where things are
+| Content | Location |
 |---|---|
-| Índice dos experimentos (porta de entrada) | `Shared/experiments/index.md` |
-| Planos de cada experimento | `Shared/research/plans/` (backlog em `ORDEM.md`) |
-| Análises, revisões, ideias, texto do artigo | `Shared/research/analyses/`, `reviews/`, `ideas/`, `article/` |
-| Resumos de artigos | `Shared/research/summaries/` |
-| PDFs | `biblioteca/artigos/` do Pesquisador ou `Shared/research/papers/` |
-| Resultados brutos | `Shared/experiments/<benchmark>/scale_factor_<x>/ex_<data>_<hora>_<ID>_<rótulo>/raw/<posição>_<braço>/` |
-| Resumo de cada bateria | `summary.md` e `meta.json` na pasta da bateria em `Shared/experiments/` |
-| Pacotes de dados | `snapshots/` |
-| Código | `ggustavo/postgres` |
+| benchlab (runbooks, actions, catalog, web) | `pg/benchlab/` |
+| benchlab executions and state | `Shared/benchlab-data/` |
+| Batteries before 2026-12-06 | `Shared/legacy_experiments/` (`index.md`; old smoke rounds and BenchBase leftovers in `_other/`) |
+| PG14 original environment | `Shared/pg14_pbm/` |
+| Summaries of papers | `Shared/research/summaries/` |
+| PBM behaviour and anomalies | `Shared/research/pbm/` |
+| Consolidated analysis | `Shared/research/analyses/` |
+| Ideas for the new policy and paper notes | `Shared/research/ideas/` |
+| Queue and approved plans | `Shared/research/plans/` (`ORDEM.md`) |
+| Original PDFs | `biblioteca/artigos/` in the Researcher's folder |
+
+## Legacy experiments (before benchlab)
+
+All paths below are relative to `Shared/legacy_experiments/` unless they start with `Shared/`.
+
+### EXP-09 (2026-12-04): PBM19 × PBM14 validation matrix
+- Plan: `Shared/research/plans/EXP-09-MATRIZ-PG14-PG19.md`.
+- PG19 (YCSB-A, R1): `ycsb_a/scale_factor_1000/ex_2026-12-04_1001_EXP09_R1_base-vs-pbmall/`.
+- PG14 (R2 to R5): see `Shared/pg14_pbm/EXPERIMENTS.md`.
+- The YCSB-A weights (50/50) were used only during R1 and R2 and went back to 95/5 in both environments (checked with `grep`).
+
+### EXP-10 (2026-12-04): serial TPC-H diagnosis, PBM19 × pbm_all
+- Plan: `Shared/research/plans/EXP-10-DIAGNOSTICO-TPCH-SERIAL.md`. Results in `index.md` (EXP-10 section) and in the folders `ex_2026-12-04_15*/16*_EXP10_*`.
+- Finished with RC=0 and no guards: D0-19, D1-19, D2-19 (each with `summary.md`, `rounds_metrics.csv` and `pg_stat_statements.json` in every round).
+- D3-19 (empty `debug_io_direct`): finished in `tpch/scale_factor_1/ex_2026-12-04_1702_EXP10_EXP10_D3-19_pbmoff-vs-pbmall/`, 6 rounds, RC=0, no guards. The first attempt (with `off`) failed at start-up and its folder was removed.
+
+### EXP-11 (2026-12-05): reproduction of the thesis micro-benchmark, PBM19 (TPC-H SF 10)
+- Plan: `Shared/research/plans/EXP-11-REPRODUCAO-MICRO-TESE-SF10.md`. Results in `index.md` (EXP-11 section).
+- Batteries M19-2, M19-4 and M19-8 (ABBAAB, 6 rounds each, no guards, Bitmap plan via `l_brin_sd` in all of them): `tpch_micro/scale_factor_10/ex_2026-12-05_0937_EXP11_M19-2_base-vs-pbmall`, `ex_2026-12-05_1018_EXP11_M19-4_base-vs-pbmall`, `ex_2026-12-05_1113_EXP11_M19-8_base-vs-pbmall`.
+- Declared deviations: `shared_buffers=2560MB`, `random_page_cost=1.1`, `enable_seqscan=off` in the 4 arms (3 exceptions, EXP-11 only); `pbm_evict_use_freq=off` in the PBM.
+- Package: `snapshots/data_tpch_micro_scale_factor_10.tar.zst` (4.4 GB).
+
+### EXP-12 (TPC-H mixed Q1–Q16, SF 10)
+
+Plan: `research/plans/EXP-12-REPRODUCAO-TPCH-MISTO-SF10.md`. Package `data_tpch_mixed_scale_factor_10` (same rows as the micro package; BRIN `pages_per_range=32`; `pg_trgm` installed). The author's BenchBase (`bb32032adff6`), `shared_buffers=2560MB`, `random_page_cost=1.1`, no `enable_seqscan=off`, no warm-up. Main metric: hit ratio (heap+idx) of `pg_statio_user_tables`. Paired Δ in pp, CI95 with t = 4.303 (3 pairs); "agrees" = |Δ − author| ≤ 2.0 pp. The verdict belongs to the Researcher. EXPLAIN Q1–Q16 identical between arms A/B/C in each version (`_other/results_smoke/EXP12_P3`).
+
+| Battery | Folder | Arm | Δ hit (pp), CI95 | Author (pp) | \|Δ−author\| | Variation between rounds | State |
+|---|---|---|---|---|---|---|---|
+| X19-2 (2 streams, ABBAAB) | `tpch_mixed/scale_factor_10/ex_2026-12-05_1817_EXP12_X19-2_base-vs-pbmall` | B pbmall | −1.17 [−2.73 ; +0.39] | −1.51 | 0.34 | base 0.14 %; PBM 1.47 % | 6 rounds; round 6 resumed after a crash |
+| X19-4 (4 streams, ABCCBAABC) | `tpch_mixed/scale_factor_10/ex_2026-12-05_2013_EXP12_X19-4_base-vs-pbmall-pbmnf` | B pbmall | +0.39 [−3.89 ; +4.67] | −1.55 | 1.94 | PBM 3.31 % (finding) | 9 rounds |
+| X19-4 | (same) | C pbmnf | −1.07 [−7.12 ; +4.98] | −1.75 | 0.68 | pbmnf 6.16 % (finding) | 9 rounds |
+| X19-8 (8 streams, ABBAAB) | `tpch_mixed/scale_factor_10/ex_2026-12-05_2252_EXP12_X19-8_base-vs-pbmall` | B pbmall | −1.42 [−1.85 ; −0.98] | −0.81 | 0.61 | base 0.59 %; PBM 1.02 % | 6 rounds |
+| X14-4 (4 streams, ABCCBAABC) | `Shared/pg14_pbm/experiments/tpch_mixed/scale_factor_10/ex_2026-12-06_0153_EXP12_X14-4_base-vs-pbm4-pbm4nf` | B pbm4 | −1.83 [−4.05 ; +0.38] | −1.55 | 0.28 | base 0.83 %; pbm4 1.36 % | 9 rounds |
+| X14-4 | (same) | C pbm4nf | −3.21 [−6.60 ; +0.19] | −1.75 | 1.46 | pbm4nf 3.00 % | 9 rounds |
+
+Notes: every battery without anomaly and with zero guards. Three pairs per arm: most CI95 include zero, so "agrees" holds only by the 2.0 pp criterion. PBM variation above 3 % (X19-4) is a finding for the Researcher to analyse. The X19-2 resumption is recorded in that folder's `summary.md`. Release round (P3b, CLOCK PG19 2 streams, 169.55 GiB, hit ratio 0.7819) outside the batteries, in `_other/results_smoke/EXP12_P3`.

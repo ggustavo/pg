@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · benchlab</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-page">
+<form class="login" method="post" action="/login">
+  <div class="brand big">bench<span>lab</span></div>
+  <p class="muted">PostgreSQL buffer management experiments</p>
+  {% if error %}<p class="error">Wrong email or password.</p>{% endif %}
+  <label>Email <input type="email" name="email" autocomplete="username" required autofocus></label>
+  <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit">Sign in</button>
+</form>
+</body>
+</html>

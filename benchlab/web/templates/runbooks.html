@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Runbooks{% endblock %}
+{% block body %}
+<h1>Runbooks</h1>
+<p class="muted">Files in <code>pg/benchlab/runbooks/</code>. Agents may also run a runbook file from anywhere (<code>bl run path.json</code>).</p>
+<table class="list">
+  <thead><tr><th>Name</th><th>Description</th><th></th></tr></thead>
+  <tbody>
+  {% for r in items %}
+    <tr><td><a href="/runbooks/{{ r.name }}">{{ r.name }}</a></td><td>{{ r.description }}</td><td>{% if r.scratch %}<span class="tag">scratch</span>{% endif %}</td></tr>
+  {% else %}
+    <tr><td colspan="3" class="muted">No runbooks yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}benchlab{% endblock %} · benchlab</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">bench<span>lab</span></a>
+  <nav>
+    <a href="/" class="{{ 'on' if page == 'home' }}">Overview</a>
+    <a href="/executions" class="{{ 'on' if page == 'executions' }}">Executions</a>
+    <a href="/runbooks" class="{{ 'on' if page == 'runbooks' }}">Runbooks</a>
+    <a href="/compare" class="{{ 'on' if page == 'compare' }}">Compare</a>
+    <a href="/versions" class="{{ 'on' if page == 'versions' }}">Versions</a>
+    <a href="/catalog" class="{{ 'on' if page == 'catalog' }}">Catalog</a>
+  </nav>
+  <span class="spacer"></span>
+  <span class="hint">read-only · refresh to update</span>
+  <a class="logout" href="/logout">Log out</a>
+</header>
+<main class="{% block mainclass %}{% endblock %}">
+{% block body %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

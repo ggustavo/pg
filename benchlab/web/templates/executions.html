@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_macros.html" import exec_table %}
+{% block title %}Executions{% endblock %}
+{% block body %}
+<div class="row">
+  <h1>Executions</h1>
+  <span class="spacer"></span>
+  {% if show_scratch %}<a class="btn" href="?scratch=0">Hide scratch</a>{% else %}<a class="btn" href="?scratch=1">Show scratch</a>{% endif %}
+</div>
+{{ exec_table(items) }}
+{% endblock %}

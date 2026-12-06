@@ -1,0 +1,54 @@
+{
+  "_comment": "Workloads: BenchBase config (relative to pg/), frozen data package in snapshots/, database name and BenchBase build. 'overrides' are applied to the XML before the runbook's own overrides (terminals, time, warmup, weights, rate, randomSeed, selectivity, serial).",
+  "ycsb_b": {
+    "description": "YCSB-B: 95% ReadRecord / 5% UpdateRecord, zipf 0.99, SF 1000, 4 terminals, 300 s",
+    "benchmark": "ycsb", "database": "ycsb",
+    "config": "benchbase-postgres/config/postgres/sample_ycsb_config.xml",
+    "snapshot": "data_ycsb_scale_factor_1000",
+    "benchbase": "benchbase-postgres",
+    "overrides": {"weights": "95,0,0,5,0,0"}
+  },
+  "ycsb_a": {
+    "description": "YCSB-A: 50% ReadRecord / 50% UpdateRecord, zipf 0.99, SF 1000, 4 terminals, 300 s",
+    "benchmark": "ycsb", "database": "ycsb",
+    "config": "benchbase-postgres/config/postgres/sample_ycsb_config.xml",
+    "snapshot": "data_ycsb_scale_factor_1000",
+    "benchbase": "benchbase-postgres",
+    "overrides": {"weights": "50,0,0,50,0,0"}
+  },
+  "tpcc": {
+    "description": "TPC-C: 10 warehouses, 4 terminals, 300 s, standard mix 45/43/4/4/4",
+    "benchmark": "tpcc", "database": "tpcc",
+    "config": "benchbase-postgres/config/postgres/sample_tpcc_config.xml",
+    "snapshot": "data_tpcc_scale_factor_10",
+    "benchbase": "benchbase-postgres"
+  },
+  "tpch": {
+    "description": "TPC-H serial: SF 1, 1 terminal, the 22 queries once each (no time limit)",
+    "benchmark": "tpch", "database": "tpch",
+    "config": "benchbase-postgres/config/postgres/sample_tpch_config.xml",
+    "snapshot": "data_tpch_scale_factor_1",
+    "benchbase": "benchbase-postgres"
+  },
+  "tpch_q1q6": {
+    "description": "TPC-H Q1+Q6 scans: SF 1, 8 terminals, 600 s, 50/50",
+    "benchmark": "tpch", "database": "tpch",
+    "config": "benchbase-postgres/config/postgres/sample_tpch_q1q6_config.xml",
+    "snapshot": "data_tpch_scale_factor_1",
+    "benchbase": "benchbase-postgres"
+  },
+  "tpch_micro": {
+    "description": "TPC-H micro (thesis): SF 10, Q1alt/Q6alt scan streams, author's BenchBase; set terminals (streams) per runbook",
+    "benchmark": "tpch", "database": "tpch",
+    "config": "benchbase-postgres/config/postgres/sample_tpch_micro_config.xml",
+    "snapshot": "data_tpch_micro_scale_factor_10",
+    "benchbase": "../benchbase-pbm/target/benchbase-postgres"
+  },
+  "tpch_mixed": {
+    "description": "TPC-H mixed (thesis): SF 10, Q1-Q16 per stream, author's BenchBase; set terminals (streams) per runbook",
+    "benchmark": "tpch", "database": "tpch",
+    "config": "benchbase-postgres/config/postgres/sample_tpch_mixed_config.xml",
+    "snapshot": "data_tpch_mixed_scale_factor_10",
+    "benchbase": "../benchbase-pbm/target/benchbase-postgres"
+  }
+}

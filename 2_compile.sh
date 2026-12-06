@@ -9,15 +9,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET=$1
 if [ -z "$TARGET" ]; then
     echo "Usage: $0 base [--clean|-c]"
-    echo "       $0 <approach-name>     (ex.: $0 harx -> versions/harx_AAAA_MM_DD_HH_MM)"
+    echo "       $0 <approach-name> [--description TEXT]   (ex.: $0 harx -> versions/harx_AAAA_MM_DD_HH_MM)"
     exit 1
 fi
 
 FORCE_CLEAN=false
-for arg in "${@:2}"; do
-    if [ "$arg" = "--clean" ] || [ "$arg" = "-c" ]; then
-        FORCE_CLEAN=true
-    fi
+DESCRIPTION=""
+shift
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --clean|-c) FORCE_CLEAN=true ;;
+        --description) [ -n "${2:-}" ] || { echo "Error: --description needs a text."; exit 1; }; DESCRIPTION="$2"; shift ;;
+        *) echo "Error: unknown option '$1'."; exit 1 ;;
+    esac
+    shift
 done
 
 if [ "$TARGET" = "base" ]; then
@@ -55,11 +60,14 @@ if [ ! -d "$POSTGRES_DIR" ]; then
 fi
 
 # Prevent compilation from competing with active benchmarks for CPU/I/O
+# (benchlab's runner already holds it and sets BENCH_LOCK_HELD)
 LOCK_FILE="/tmp/pg_benchbase_openbot.lock"
-exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
-    echo "Error: Another build or benchmark is already running (lock held on $LOCK_FILE). Aborting to avoid CPU/I/O contention."
-    exit 1
+if [ -z "${BENCH_LOCK_HELD:-}" ]; then
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+        echo "Error: Another build or benchmark is already running (lock held on $LOCK_FILE). Aborting to avoid CPU/I/O contention."
+        exit 1
+    fi
 fi
 
 cd "$POSTGRES_DIR"
@@ -126,9 +134,9 @@ if [ "$TARGET" != "base" ]; then
         echo "Warning: PG19_NEW has uncommitted changes (saved in versions/$LABEL/)."
     fi
     chmod -R a-w "$INSTALL_DIR/bin" "$INSTALL_DIR/lib" "$INSTALL_DIR/share" "$INSTALL_DIR/include"
-    python3 -I - "$INSTALL_DIR" "$LABEL" "$TARGET" "$(git rev-parse HEAD)" "$(git rev-parse --abbrev-ref HEAD)" "$DIRTY" <<'PYEOF'
+    python3 -I - "$INSTALL_DIR" "$LABEL" "$TARGET" "$(git rev-parse HEAD)" "$(git rev-parse --abbrev-ref HEAD)" "$DIRTY" "$DESCRIPTION" <<'PYEOF'
 import datetime, json, os, sys
-install_dir, label, approach, commit, branch, dirty = sys.argv[1:]
+install_dir, label, approach, commit, branch, dirty, description = sys.argv[1:]
 params = {}
 with open(os.path.join(install_dir, "version.conf"), encoding="utf-8") as f:
     for line in f:
@@ -137,7 +145,7 @@ with open(os.path.join(install_dir, "version.conf"), encoding="utf-8") as f:
             k, v = line.split("=", 1)
             params[k.strip()] = v.strip()
 info = {"name": label, "approach": approach, "commit": commit, "branch": branch,
-        "dirty": dirty == "true", "params": params,
+        "dirty": dirty == "true", "params": params, "description": description,
         "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
 with open(os.path.join(install_dir, "version.json"), "w", encoding="utf-8") as f:
     json.dump(info, f, indent=2)

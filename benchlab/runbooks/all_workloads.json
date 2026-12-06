@@ -1,0 +1,9 @@
+{
+  "name": "all_workloads",
+  "description": "A version on YCSB-B, TPC-C and TPC-H serial, 3 rounds each (for a promising candidate). Set arms.A.target first.",
+  "workloads": ["ycsb_b", "tpcc", "tpch"],
+  "arms": {
+    "A": {"label": "candidate", "target": "pbm_all_2026_12_02_15_08"}
+  },
+  "order": "AAA"
+}

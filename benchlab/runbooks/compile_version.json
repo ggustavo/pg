@@ -1,0 +1,8 @@
+{
+  "name": "compile_version",
+  "description": "Compile what is checked out in PG19_NEW as a new described version, queued behind any running measurement. Edit name and description first.",
+  "scratch": true,
+  "setup": [
+    {"action": "compile_version", "params": {"name": "myidea", "description": "what changed and why (branch and commit are recorded automatically)"}}
+  ]
+}

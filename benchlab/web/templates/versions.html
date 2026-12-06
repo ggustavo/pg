@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Versions{% endblock %}
+{% block body %}
+<h1>Compiled versions</h1>
+<p class="muted">Each version is a frozen build of <code>PG19_NEW</code> (<code>versions/&lt;name&gt;_&lt;UTC time&gt;</code>). Runtime parameters can also come from the runbook arm; both are recorded per round.</p>
+<table class="list">
+  <thead><tr><th>Name</th><th>Description</th><th>Branch</th><th>Commit</th><th>Frozen params</th><th>Built (UTC)</th></tr></thead>
+  <tbody>
+  {% for v in versions %}
+    <tr><td>{{ v.name }}</td><td>{{ v.description or '—' }}</td><td>{{ v.branch or '—' }}{% if v.dirty %} <span class="tag bad" title="built with uncommitted changes">dirty</span>{% endif %}</td>
+        <td><a href="https://github.com/ggustavo/postgres/commit/{{ v.commit }}" target="_blank" rel="noopener">{{ (v.commit or '')[:10] }}</a></td>
+        <td><code>{{ describe(v.params or {}) or '—' }}</code></td><td class="num">{{ (v.built_at or '') | when }}</td></tr>
+  {% endfor %}
+    <tr><td>base</td><td>PG19_BASE, the untouched baseline (port 5432)</td><td>REL_19_STABLE</td><td colspan="3"></td></tr>
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% macro badge(status) -%}
+<span class="badge st-{{ status }}">{{ status }}</span>
+{%- endmacro %}
+
+{% macro exec_table(items) -%}
+<table class="list">
+  <thead><tr><th>#</th><th>Runbook</th><th>Status</th><th>Progress</th><th>Owner</th><th>Created</th><th>Duration</th><th>Message</th></tr></thead>
+  <tbody>
+  {% for s in items %}{% set ex = s.ex %}
+    <tr>
+      <td><a href="/executions/{{ ex.id }}">#{{ ex.id }}</a></td>
+      <td><a href="/executions/{{ ex.id }}">{{ ex.runbook }}</a>{% if ex.scratch %} <span class="tag">scratch</span>{% endif %}</td>
+      <td>{{ badge(s.status) }}</td>
+      <td class="num">
+        <div class="bar"><div class="fill" style="width: {{ (100 * s.done / s.total) if s.total else 0 }}%"></div></div>
+        {{ s.done }}/{{ s.total }}{% if s.current %} · {{ s.current.seq }} {{ s.current.name }}{% endif %}
+      </td>
+      <td>{{ ex.owner or '—' }}</td>
+      <td class="num">{{ ex.created_at | when }}</td>
+      <td class="num">{{ duration(ex.started_at, ex.ended_at) }}</td>
+      <td class="msg">{{ ex.message or '' }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="8" class="muted">No executions yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{%- endmacro %}

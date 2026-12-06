@@ -1,0 +1,11 @@
+{
+  "name": "buffer_sweep_ycsb_b",
+  "description": "Example of a runtime parameter sweep: the same binary with three shared_buffers sizes, 3 rounds each, interleaved. Each size becomes its own condition (column) in the comparison.",
+  "workloads": ["ycsb_b"],
+  "arms": {
+    "A": {"label": "sb128", "target": "base", "params": {"shared_buffers": "128MB"}},
+    "B": {"label": "sb256", "target": "base", "params": {"shared_buffers": "256MB"}},
+    "C": {"label": "sb512", "target": "base", "params": {"shared_buffers": "512MB"}}
+  },
+  "order": "ABCCABBCA"
+}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Catalog{% endblock %}
+{% block body %}
+<h1>Catalog</h1>
+<p class="muted">Files in <code>pg/benchlab/catalog/</code>. A published action version is never edited; a change is a new version.</p>
+
+<h2>Actions</h2>
+<table class="list">
+  <thead><tr><th>Action</th><th>Version</th><th>Scope</th><th>Description</th><th>Params</th><th>Script</th></tr></thead>
+  <tbody>
+  {% for name, versions in actions | dictsort %}{% for v, d in versions | dictsort %}
+    <tr><td>{{ name }}</td><td class="num">{{ v }}</td><td>{{ d.scope or 'any' }}{% if d.safe_point %} <span class="tag">safe</span>{% endif %}</td>
+        <td>{{ d.description }}</td>
+        <td>{% for p, pd in (d.params or {}) | dictsort %}<code>{{ p }}{{ '*' if pd.required }}</code> {{ pd.description }}<br>{% endfor %}</td>
+        <td><code>actions/{{ d.script }}</code></td></tr>
+  {% endfor %}{% endfor %}
+  </tbody>
+</table>
+
+<h2>Workloads</h2>
+<table class="list">
+  <thead><tr><th>Workload</th><th>Description</th><th>Data package</th><th>Database</th><th>BenchBase</th><th>Config</th><th>Overrides</th></tr></thead>
+  <tbody>
+  {% for name, w in workloads | dictsort %}
+    <tr><td>{{ name }}</td><td>{{ w.description }}</td><td><code>{{ w.snapshot }}</code></td><td>{{ w.database }}</td>
+        <td><code>{{ w.benchbase }}</code></td><td><code>{{ w.config }}</code></td><td><code>{{ w.overrides or '' }}</code></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Metrics</h2>
+<table class="list">
+  <thead><tr><th>Key</th><th>Label</th><th>Group</th><th>Unit</th><th>Kind</th><th>Better</th><th>Description</th></tr></thead>
+  <tbody>
+  {% for k, d in metrics.items() %}
+    <tr><td><code>{{ k }}</code></td><td>{{ d.label }}</td><td>{{ d.group }}</td><td>{{ d.unit }}</td><td>{{ d.kind }}</td><td>{{ d.better }}</td>
+        <td>{{ d.description }} <span class="muted">{{ d.formula }}</span></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Settings shown in comparisons</h2>
+<table class="list">
+  <tbody>
+  {% for k, d in settings.items() %}<tr><td><code>{{ k }}</code></td><td>{{ d.description }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Log #{{ eid }} step {{ st.seq }}{% endblock %}
+{% block body %}
+<div class="row">
+  <h1><a href="/executions/{{ eid }}">#{{ eid }}</a> · step {{ st.seq }} {{ st.name }} · {{ 'stderr' if which == 'err' else 'stdout' }}</h1>
+  <span class="spacer"></span>
+  {% if which == 'err' %}<a class="btn" href="?">stdout</a>{% else %}<a class="btn" href="?err=1">stderr</a>{% endif %}
+</div>
+<p class="muted"><code>{{ path }}</code>{% if truncated %} · last 1000 lines{% endif %}</p>
+<pre class="log">{{ text or '(empty)' }}</pre>
+{% endblock %}

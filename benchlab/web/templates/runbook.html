@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import exec_table %}
+{% block title %}{{ name }}{% endblock %}
+{% block body %}
+<h1>Runbook {{ name }}</h1>
+{% if error %}<p class="error">Invalid: {{ error }}</p>{% endif %}
+{% if spec %}
+<p>{{ spec.description }}{% if spec.scratch %} <span class="tag">scratch</span>{% endif %}</p>
+<div class="grid2">
+  <div>
+    <h2>Expansion</h2>
+    <table class="list">
+      <thead><tr><th>Round</th><th>Workload</th><th>Arm</th><th>Target</th><th>Params</th><th>BenchBase overrides</th></tr></thead>
+      <tbody>
+      {% for r in spec.rounds %}
+        <tr><td class="num">{{ loop.index }}</td><td>{{ r.workload.name }}</td><td>{{ r.arm.key }} · {{ r.arm.label }}</td><td>{{ r.arm.target }}</td>
+            <td><code>{{ describe(r.arm.params) or '—' }}</code></td><td><code>{{ describe(r.overrides) or '—' }}</code></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">Setup: {{ spec.setup | map(attribute='name') | join(', ') or '—' }} ·
+      Round: {{ spec.round | map(attribute='name') | join(' → ') or '—' }} ·
+      Teardown: {{ spec.teardown | map(attribute='name') | join(', ') or '—' }}</p>
+  </div>
+  <div>
+    <h2>File</h2>
+    <pre class="log">{{ text }}</pre>
+  </div>
+</div>
+{% endif %}
+<h2>Executions of this runbook</h2>
+{{ exec_table(past) }}
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import exec_table %}
+{% block title %}Overview{% endblock %}
+{% block body %}
+<section class="cards">
+  <div class="card"><div class="k">Running or queued</div><div class="v">{{ active | length }}</div></div>
+  <div class="card"><div class="k">Conditions with valid rounds</div><div class="v"><a href="/compare">{{ n_cond }}</a></div></div>
+  <div class="card wide"><div class="k">Command line (agents)</div>
+    <code>bl run &lt;runbook&gt; --owner &lt;agent&gt; [--scratch]</code> · <code>bl status [id]</code> · <code>bl resume id [--from step]</code> · <code>bl compare &lt;cond&gt;…</code></div>
+</section>
+{% if active %}
+<h2>Now</h2>
+{{ exec_table(active) }}
+{% endif %}
+<h2>Recent executions</h2>
+{{ exec_table(recent) }}
+{% endblock %}

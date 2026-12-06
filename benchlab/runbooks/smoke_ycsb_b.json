@@ -1,0 +1,11 @@
+{
+  "name": "smoke_ycsb_b",
+  "description": "Quick check of a version: one 30 s YCSB-B round (scratch). Change the target before running.",
+  "scratch": true,
+  "workloads": ["ycsb_b"],
+  "benchbase": {"time": 30},
+  "arms": {
+    "A": {"label": "pbm_all", "target": "pbm_all_2026_12_02_15_08"}
+  },
+  "order": "A"
+}

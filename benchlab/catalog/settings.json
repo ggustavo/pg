@@ -1,0 +1,84 @@
+{
+  "_comment": "PostgreSQL settings always shown in the Configuration block of the comparison (values recorded per round right after start; no averages). Any other setting appears automatically when its value differs between columns.",
+  "shared_buffers": {
+    "description": "Size of PostgreSQL's buffer pool, the memory the replacement policy manages. The main capacity knob of these experiments."
+  },
+  "debug_io_direct": {
+    "description": "With 'data', table and index files bypass the OS page cache (O_DIRECT), so a buffer miss is a real disk read."
+  },
+  "io_method": {
+    "description": "How PostgreSQL issues asynchronous I/O (worker processes, io_uring or sync)."
+  },
+  "io_combine_limit": {
+    "description": "Largest number of adjacent blocks combined into one read or write operation."
+  },
+  "effective_io_concurrency": {
+    "description": "Number of concurrent I/O requests the server tries to keep in flight (prefetching)."
+  },
+  "work_mem": {
+    "description": "Memory per sort/hash operation before spilling to temporary files."
+  },
+  "max_parallel_workers_per_gather": {
+    "description": "Parallel workers a query may use; parallel scans change buffer access patterns."
+  },
+  "random_page_cost": {
+    "description": "Planner cost of a random page read; changes plans (index vs sequential scans)."
+  },
+  "enable_seqscan": {
+    "description": "Planner switch for sequential scans (off forces index/bitmap plans)."
+  },
+  "synchronize_seqscans": {
+    "description": "Lets concurrent sequential scans of a table share their position."
+  },
+  "bgwriter_lru_maxpages": {
+    "description": "Most dirty pages the background writer cleans per round."
+  },
+  "bgwriter_delay": {
+    "description": "Pause between background writer rounds."
+  },
+  "checkpoint_timeout": {
+    "description": "Longest time between automatic checkpoints."
+  },
+  "max_wal_size": {
+    "description": "WAL volume that triggers a checkpoint."
+  },
+  "track_io_timing": {
+    "description": "Collects I/O timings (needed for the *_time columns)."
+  },
+  "shared_preload_libraries": {
+    "description": "Libraries loaded at start (e.g. pg_stat_statements)."
+  },
+  "pbm_enabled": {
+    "description": "Uses the predictive buffer manager (sampling) to choose buffer victims. Off behaves like the base CLOCK. (GUC description from the PBM port)"
+  },
+  "pbm_empty_stack": {
+    "description": "With PBM enabled, takes empty buffers from a stack before sampling (free list of the original). (GUC description from the PBM port)"
+  },
+  "pbm_evict_use_freq": {
+    "description": "Uses per-buffer access frequency statistics in PBM eviction. (GUC description from the PBM port)"
+  },
+  "pbm_evict_num_samples": {
+    "description": "Sets the number of samples for PBM buffer eviction. (GUC description from the PBM port)"
+  },
+  "pbm_evict_num_victims": {
+    "description": "Sets the number of victims chosen per PBM eviction round. (GUC description from the PBM port)"
+  },
+  "pbm_evict_use_idx_scan": {
+    "description": "Uses index scan statistics in PBM eviction. (GUC description from the PBM port)"
+  },
+  "pbm_evict_whole_block_group": {
+    "description": "Evicts a whole block group at once in PBM. (GUC description from the PBM port)"
+  },
+  "pbm_lru_if_not_requested": {
+    "description": "Breaks ties among PBM samples that are not requested by last access time. (GUC description from the PBM port)"
+  },
+  "pbm_idx_scan_num_counts": {
+    "description": "Number of buckets for PBM index scan access counts. (GUC description from the PBM port)"
+  },
+  "pbm_bg_naest_max_age": {
+    "description": "Maximum age (in seconds) of the cached next-access estimate of a PBM block group. (GUC description from the PBM port)"
+  },
+  "pbm_fix_trailing_units": {
+    "description": "Compares trailing-scan estimates in relative time (fixes the original unit error). (GUC description from the PBM port)"
+  }
+}

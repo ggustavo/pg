@@ -1,0 +1,9 @@
+{
+  "name": "triage_ycsb_b",
+  "description": "Triage of a new version: one official 300 s YCSB-B round (compare with the reference; add 2 more rounds only if it is not discarded). Set arms.A.target first.",
+  "workloads": ["ycsb_b"],
+  "arms": {
+    "A": {"label": "candidate", "target": "pbm_all_2026_12_02_15_08"}
+  },
+  "order": "A"
+}

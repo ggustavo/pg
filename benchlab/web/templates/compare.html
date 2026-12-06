@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge %}
+{% block title %}Compare{% endblock %}
+{% block mainclass %}wide{% endblock %}
+{% block body %}
+<div class="compare">
+<aside class="picker">
+  <form method="get" action="/compare" id="pick">
+    <h2>Columns</h2>
+    <div class="filters">
+      <select name="workload" onchange="this.form.submit()">
+        <option value="">All workloads</option>
+        {% for w in workloads %}<option value="{{ w }}" {{ 'selected' if w == workload }}>{{ w }}</option>{% endfor %}
+      </select>
+      <label class="check"><input type="checkbox" name="scratch" value="1" {{ 'checked' if show_scratch }} onchange="this.form.submit()"> scratch</label>
+      <label class="check"><input type="checkbox" name="rounds" value="1" {{ 'checked' if show_rounds }} onchange="this.form.submit()"> round values</label>
+    </div>
+    <input type="hidden" name="ref" value="{{ ref or '' }}">
+    {% for s in specs %}{% if s not in conds | map(attribute='spec') | list %}<input type="hidden" name="c" value="{{ s }}">{% endif %}{% endfor %}
+    <ul class="conds">
+    {% for c in conds %}
+      <li>
+        <label>
+          <input type="checkbox" name="c" value="{{ c.spec }}" {{ 'checked' if c.spec in specs }} onchange="this.form.submit()">
+          <span class="cl">{{ c.label }}</span>
+          <span class="muted small">n={{ c.n }} · exec {{ c.executions }} · {{ c.spec }}{% if c.scratch %} · scratch{% endif %}</span>
+        </label>
+      </li>
+    {% else %}
+      <li class="muted">No valid rounds yet. Results appear after a round's extract_metrics step.</li>
+    {% endfor %}
+    </ul>
+    <noscript><button type="submit">Update</button></noscript>
+  </form>
+</aside>
+
+<section class="table-zone">
+{% if not data %}
+  <div class="empty">
+    <h1>Compare experiments</h1>
+    <p>Pick conditions on the left. A condition groups every valid round with the same target, code (commit and frozen params), runtime params, workload XML, data package, BenchBase build and CPU split. Each column shows the mean, the 95% confidence interval (t distribution) and n.</p>
+    <p class="muted">Agents: <code>bl results</code> and <code>bl compare &lt;cond&gt; &lt;cond&gt;</code> give the same numbers as text.</p>
+  </div>
+{% else %}
+  {% if data.mixed_workloads %}<p class="warn">The columns use different workloads: only compare metrics that make sense across them (per-request values, hit ratios).</p>{% endif %}
+  <div class="scroller">
+  <table class="cmp">
+    <thead>
+      <tr>
+        <th class="sticky-col corner">Metric</th>
+        {% for col in data.columns %}
+        <th class="colhead {{ 'ref' if col.spec == data.ref }} {{ 'missing' if col.missing }}">
+          {% if col.missing %}
+            <div class="cl">{{ col.spec }}</div><div class="muted small">no valid rounds</div>
+          {% else %}
+            <div class="cl">{{ col.label }}</div>
+            <div class="muted small">n={{ col.n }} · {{ col.spec }}{% if col.scratch %} · scratch{% endif %}</div>
+            <div class="small">
+              {% if col.spec == data.ref %}<span class="tag">reference</span>
+              {% else %}<a href="{{ url_with(ref=col.spec) }}">make reference</a>{% endif %}
+              · <a href="{{ url_without_col(col.spec) }}">remove</a>
+            </div>
+          {% endif %}
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    {% for g in groups %}
+    <tbody class="grp {{ 'collapsed' if g.name in collapsed_groups }}" data-group="{{ g.name }}">
+      <tr class="grouprow"><th class="sticky-col" colspan="1"><button type="button" class="toggle">{{ g.name }}</button></th><td colspan="{{ data.columns | length }}"></td></tr>
+      {% for k in g.metrics %}{% set d = data.docs[k] %}
+      <tr class="mrow">
+        <th class="sticky-col mname"><button type="button" class="help" data-key="{{ k }}">{{ d.label or k }}</button>{% if d.unit %} <span class="unit">{{ d.unit }}</span>{% endif %}<div class="key">{{ k }}</div></th>
+        {% for col in data.columns %}{% set st = col.stats.get(k) %}
+        <td class="val {{ 'ref' if col.spec == data.ref }}">
+          {% if st %}
+            <span class="mean">{{ st.mean | num }}</span>{% if st.half is not none %}<span class="ci"> ± {{ st.half | num }}</span>{% endif %}
+            {% if st.n != col.n %}<span class="muted small"> n={{ st.n }}</span>{% endif %}
+            {% set dl = col.delta.get(k) %}
+            {% if dl %}<span class="delta {{ delta_class(dl.value, d.better, dl.unit) }}">{{ '%+.2f' % dl.value }}{{ dl.unit }}</span>{% endif %}
+            {% if show_rounds %}<div class="rvals">{% for v in st['values'] %}{{ v | num }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+    {% if data.settings %}
+    <tbody class="grp" data-group="Configuration">
+      <tr class="grouprow"><th class="sticky-col"><button type="button" class="toggle">Configuration (recorded per round, not averaged)</button></th><td colspan="{{ data.columns | length }}"></td></tr>
+      {% for n in data.settings %}
+      <tr class="mrow {{ 'differs' if n in data.settings_differ }}">
+        <th class="sticky-col mname"><button type="button" class="help" data-setting="{{ n }}">{{ n }}</button></th>
+        {% for col in data.columns %}<td class="val">{{ col.settings.get(n, '—') }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
+  </div>
+  <p class="muted small">Δ is relative to the reference column (pp for percentages). Green/red follow the metric's "better" direction; check that the intervals do not overlap before calling a difference real.</p>
+  <script id="docs" type="application/json">{{ data.docs | tojson }}</script>
+  <script id="sdocs" type="application/json">{{ data.settings_docs | tojson }}</script>
+{% endif %}
+</section>
+</div>
+
+<dialog id="help">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h2 id="h-title"></h2>
+  <div class="muted small" id="h-key"></div>
+  <dl class="meta" id="h-body"></dl>
+</dialog>
+{% endblock %}
