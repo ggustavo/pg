@@ -3,13 +3,13 @@
 # Exit immediately if a command exits with a non-zero status
 set -e
 
-# Get the directory where this script is located
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Sources, versions and config live in the project root (the parent of scripts/)
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 TARGET=$1
 if [ -z "$TARGET" ]; then
     echo "Usage: $0 base [--clean|-c]"
-    echo "       $0 <approach-name> [--description TEXT]   (ex.: $0 harx -> versions/harx_AAAA_MM_DD_HH_MM)"
+    echo "       $0 <approach-name> [--description TEXT]   (e.g. $0 harx -> versions/harx_YYYY_MM_DD_HH_MM)"
     exit 1
 fi
 
@@ -27,7 +27,7 @@ done
 
 if [ "$TARGET" = "base" ]; then
     LABEL="base"
-    POSTGRES_DIR="$SCRIPT_DIR/PG19_BASE"
+    POSTGRES_DIR="$ROOT_DIR/PG19_BASE"
     INSTALL_DIR="$POSTGRES_DIR/tmp_install"
 else
     # A new frozen version built from whatever is checked out in PG19_NEW
@@ -37,8 +37,8 @@ else
         exit 1
     fi
     LABEL="${TARGET}_$(date +%Y_%m_%d_%H_%M)"
-    POSTGRES_DIR="$SCRIPT_DIR/PG19_NEW"
-    INSTALL_DIR="$SCRIPT_DIR/versions/$LABEL"
+    POSTGRES_DIR="$ROOT_DIR/PG19_NEW"
+    INSTALL_DIR="$ROOT_DIR/versions/$LABEL"
     FORCE_CLEAN=true
     if [ -e "$INSTALL_DIR" ]; then
         echo "Error: $INSTALL_DIR already exists. Wait one minute or use another name."
@@ -124,7 +124,7 @@ if [ "$TARGET" != "base" ]; then
     done
 
     # Freeze the runtime parameters and record where the binaries came from
-    cp "$SCRIPT_DIR/benchmark_pg_new.conf" "$INSTALL_DIR/version.conf"
+    cp "$ROOT_DIR/config/benchmark_pg_new.conf" "$INSTALL_DIR/version.conf"
     git update-index -q --refresh || true
     DIRTY=false
     if [ -n "$(git status --porcelain)" ]; then

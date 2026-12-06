@@ -2,7 +2,7 @@
 
 Updated on 2026-12-06. Read this file first.
 
-New experiments run through **benchlab** (`benchlab/README.md`): runbooks, executions and the comparison page on port 5050. Every experiment before 2026-12-06 was measured with the older scripts (`4_benchbase_test.sh`, `5_battery.sh`, `6_paired.sh` and ad hoc battery scripts). Their batteries now live in `Shared/legacy_experiments/` (index: `Shared/legacy_experiments/index.md`) and are not imported into benchlab.
+New experiments run through **benchlab** (`benchlab/README.md`): runbooks, executions and the comparison page on port 5050. Every experiment before 2026-12-06 was measured with the older scripts (`4_benchbase_test.sh`, `5_battery.sh`, `6_paired.sh` and ad hoc battery scripts, now in `Shared/legacy_experiments/_scripts/`). Their batteries live in `Shared/legacy_experiments/` (index: `Shared/legacy_experiments/index.md`) and are not imported into benchlab.
 
 ## Goal and fair-comparison rules
 - Design a **new, original buffer replacement policy** (in the CLOCK / EBRES / PBM line) for a research paper. PostgreSQL is only the validation engine.
@@ -22,17 +22,18 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Next step | EXP-09 done: port validated only on point-access workloads (2 of 5 by the criterion). EXP-10 done (D0–D3): the serial TPC-H divergence comes from the environment (parallel workers + Linux cache); in the same environment PBM19 repeats the original (unstable, +3.95 % × +6.5 % of pages). H0 and H2 rejected, H1 and H3 confirmed. Next: user's decision. Details in `research/analyses/01-baseline-clock-vs-pbm.md` §6 |
 
 ## Operating protocol
-- **Build (`PG-Dev`, `./2_compile.sh <name> --description "..."`)**: creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchmark_pg_new.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
+- **Build (`PG-Dev`, `scripts/2_compile.sh <name> --description "..."`)**: creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `config/benchmark_pg_new.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
 - **Measurement (benchlab runbooks)**: every round restores `data/` from the frozen package (SHA-256 checked), resets the statistics, runs BenchBase, collects the counters and checks the server log. See `benchlab/README.md`.
-- **Common configuration (`benchmark_pg.conf`)**: `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`, `log_checkpoints=on`; `io_method=worker` is the server default.
+- **Common configuration (`config/benchmark_pg.conf`)**: `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`, `log_checkpoints=on`; `io_method=worker` is the server default.
 - **CPU split and lock**: PostgreSQL on cores 0–1; BenchBase, agents, the runner and the web app on cores 2–3. One build or measurement at a time under `/tmp/pg_benchbase_openbot.lock` (never PG19 and PG14 at the same time).
 
 ## Where things are
 | Content | Location |
 |---|---|
 | benchlab (runbooks, actions, catalog, web) | `pg/benchlab/` |
-| benchlab executions and state | `Shared/benchlab-data/` |
-| Batteries before 2026-12-06 | `Shared/legacy_experiments/` (`index.md`; old smoke rounds and BenchBase leftovers in `_other/`) |
+| benchlab executions and state | `pg/benchlab/data/` (ignored by Git) |
+| Batteries before 2026-12-06 | `Shared/legacy_experiments/` (`index.md`; old smoke rounds and BenchBase leftovers in `_other/`, old measurement scripts in `_scripts/`) |
+| Thesis author's material | `Shared/legacy_experiments/_author/` (`postgres-test-scripts/`, `benchbase-pbm/`: the author's BenchBase fork, still used by benchlab for `tpch_micro` and `tpch_mixed`) |
 | PG14 original environment | `Shared/pg14_pbm/` |
 | Summaries of papers | `Shared/research/summaries/` |
 | PBM behaviour and anomalies | `Shared/research/pbm/` |

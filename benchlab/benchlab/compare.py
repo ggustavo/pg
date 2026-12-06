@@ -11,7 +11,7 @@ import sys
 
 from . import catalog, paths, store
 
-sys.path.insert(0, paths.PG_DIR)
+sys.path.insert(0, paths.SCRIPTS_DIR)
 import stats_lib  # noqa: E402  (the project's only statistics code)
 
 VALID = "r.status='ok' AND r.invalid=0 AND r.condition_key IS NOT NULL"

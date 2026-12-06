@@ -42,13 +42,13 @@
     "benchmark": "tpch", "database": "tpch",
     "config": "benchbase-postgres/config/postgres/sample_tpch_micro_config.xml",
     "snapshot": "data_tpch_micro_scale_factor_10",
-    "benchbase": "../benchbase-pbm/target/benchbase-postgres"
+    "benchbase": "../legacy_experiments/_author/benchbase-pbm/target/benchbase-postgres"
   },
   "tpch_mixed": {
     "description": "TPC-H mixed (thesis): SF 10, Q1-Q16 per stream, author's BenchBase; set terminals (streams) per runbook",
     "benchmark": "tpch", "database": "tpch",
     "config": "benchbase-postgres/config/postgres/sample_tpch_mixed_config.xml",
     "snapshot": "data_tpch_mixed_scale_factor_10",
-    "benchbase": "../benchbase-pbm/target/benchbase-postgres"
+    "benchbase": "../legacy_experiments/_author/benchbase-pbm/target/benchbase-postgres"
   }
 }

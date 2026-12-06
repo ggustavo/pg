@@ -4,7 +4,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
-DATA="${BENCHLAB_HOME:-$(cd "$ROOT/../.." && pwd)/benchlab-data}"
+DATA="${BENCHLAB_HOME:-$ROOT/data}"
 PORT="${BENCHLAB_PORT:-5050}"
 PIDFILE="$DATA/web_$PORT.pid"
 LOG="$DATA/web_$PORT.log"

@@ -219,8 +219,8 @@ def build_fields(exp_code, metric_items):
         if "=" in item:
             key, val = item.split("=", 1)
         else:
-            key, val = "Métrica", item
-        key = key.strip()[:256] or "Métrica"
+            key, val = "Metric", item
+        key = key.strip()[:256] or "Metric"
         val = val.strip()[:1024] or "-"
         fields.append({"name": key, "value": val, "inline": True})
     return fields
@@ -282,7 +282,7 @@ def embed_char_len(embed):
 def section_to_embeds(sec, default_status="info", timestamp_iso=""):
     if not isinstance(sec, dict):
         return []
-    title = str(sec.get("title", "")).strip()[:256] or "Relatório"
+    title = str(sec.get("title", "")).strip()[:256] or "Report"
     status = str(sec.get("status", default_status)).strip().lower()
     color = sec.get("color")
     if not isinstance(color, int) or isinstance(color, bool):

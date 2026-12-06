@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Start the round's target with: benchmark_pg.conf (both ports) + version.conf (versions) + arm params (last wins).
+# Start the round's target with: config/benchmark_pg.conf (both ports) + version.conf (versions) + arm params (last wins).
 source "$(dirname "$0")/common.sh"
 round_target
 
-EXTRA_PG_OPTS="${BL_PG_OPTS:-}" "$BL_PG_DIR/start.sh" "$BL_TARGET"
+EXTRA_PG_OPTS="${BL_PG_OPTS:-}" "$BL_PG_DIR/scripts/start.sh" "$BL_TARGET"
 
 if [ -n "$VERSION_DIR" ]; then
     cp "$VERSION_DIR/version.json" "$BL_ROUND_DIR/version.json"
@@ -20,7 +20,7 @@ JAR_MD5="$(md5sum "$BL_BENCHBASE_DIR/benchbase.jar" | cut -c1-32)"
 "${PSQL[@]}" -d postgres -At -F$'\t' -c "SELECT name, current_setting(name), source FROM pg_settings ORDER BY name" \
     > "$BL_ROUND_DIR/settings.tsv"
 
-py - "$BL_ROUND_DIR" "$BL_TARGET" "$COMMIT" "$BL_PG_PARAMS" "$BL_PG_DIR/benchmark_pg.conf" "${VERSION_DIR:-}" \
+py - "$BL_ROUND_DIR" "$BL_TARGET" "$COMMIT" "$BL_PG_PARAMS" "$BL_PG_DIR/config/benchmark_pg.conf" "${VERSION_DIR:-}" \
      "$PG_AFF" "$BENCH_CPUS" "$JAR_MD5" "$PORT" "${BL_PG_OPTS:-}" <<'PYEOF'
 import json, os, sys
 rdir, target, commit, params, common_path, version_dir, pg_aff, bb_cpus, jar_md5, port, opts = sys.argv[1:]

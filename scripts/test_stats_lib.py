@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Testes de stats_lib (ORG-02 O5). Rodar: python3 -I test_stats_lib.py  (sem scipy, só a biblioteca padrão).
+"""Tests for stats_lib. Run: python3 -I scripts/test_stats_lib.py  (no scipy, standard library only).
 
-Casos:
-- quantil da t de Student contra a tabela (erro < 0,001);
-- fator dos pares (3 pares → 2,48, como nos summary.md do REVIEW-5);
-- IC de média (n = 3) e IC de Welch num caso fixo feito à mão;
-- pareamento (blocos (1,2), (3,4) ...) e bloco com braço repetido;
-- comparabilidade: commits diferentes entre grupos (não pareado) e dentro do mesmo braço (pareado).
+Cases:
+- Student's t quantile against the table (error < 0.001);
+- pair factor (3 pairs -> 2.48);
+- CI of the mean (n = 3) and Welch CI on a fixed hand-computed case;
+- pairing (blocks (1,2), (3,4) ...) and a block with a repeated arm;
+- comparability: different commits between groups (unpaired) and within the same arm (paired).
 """
 import math
 import os
@@ -16,7 +16,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stats_lib as L  # noqa: E402
 
-# Tabela da t de Student, bicaudal 95 % (quantil 0,975)
+# Student's t table, two-sided 95% (quantile 0.975)
 T_TABLE = {1: 12.706, 2: 4.303, 4: 2.776, 10: 2.228, 30: 2.042}
 
 
@@ -59,14 +59,14 @@ class PairFactor(unittest.TestCase):
             L.pair_summary([0.1])
 
     def test_detectable(self):
-        self.assertTrue(L.detectable(0.10, 0.02, 0.05))   # IC não contém 0 e |D| > piso
-        self.assertFalse(L.detectable(0.10, 0.12, 0.05))  # IC contém 0
-        self.assertFalse(L.detectable(0.03, 0.01, 0.05))  # |D| abaixo do piso
+        self.assertTrue(L.detectable(0.10, 0.02, 0.05))   # CI excludes 0 and |D| > floor
+        self.assertFalse(L.detectable(0.10, 0.12, 0.05))  # CI contains 0
+        self.assertFalse(L.detectable(0.03, 0.01, 0.05))  # |D| below the floor
 
 
 class MeanCI(unittest.TestCase):
     def test_three_values(self):
-        # média 2, s = 1, IC = 2 ± t(0,975; 2)·1/√3 = 2 ± 2,48414
+        # mean 2, s = 1, CI = 2 ± t(0.975; 2)·1/√3 = 2 ± 2.48414
         r = L.mean_ci([1, 2, 3])
         self.assertEqual(r["n"], 3)
         self.assertAlmostEqual(r["mean"], 2.0)
@@ -82,12 +82,12 @@ class MeanCI(unittest.TestCase):
 
 class Welch(unittest.TestCase):
     def test_hand_computed_case(self):
-        # Caso fixo: a = [1, 2, 3], b = [4, 5, 6].
-        # média a = 2, média b = 5 → diferença = 3.
-        # var(a) = var(b) = 1, n = 3 → erro padrão = √(1/3 + 1/3) = √(2/3) = 0,816497.
-        # gl de Welch = (2/3)² / ((1/3)²/2 + (1/3)²/2) = 4,0.
-        # IC = 3 ± t(0,975; 4)·0,816497 = 3 ± 2,776445·0,816497 = 3 ± 2,266958
-        #   → [0,733042 ; 5,266958]
+        # Fixed case: a = [1, 2, 3], b = [4, 5, 6].
+        # mean a = 2, mean b = 5 -> difference = 3.
+        # var(a) = var(b) = 1, n = 3 -> standard error = √(1/3 + 1/3) = √(2/3) = 0.816497.
+        # Welch df = (2/3)² / ((1/3)²/2 + (1/3)²/2) = 4.0.
+        # CI = 3 ± t(0.975; 4)·0.816497 = 3 ± 2.776445·0.816497 = 3 ± 2.266958
+        #   -> [0.733042 ; 5.266958]
         r = L.welch([1, 2, 3], [4, 5, 6])
         self.assertAlmostEqual(r["diff"], 3.0)
         self.assertAlmostEqual(r["se"], math.sqrt(2 / 3), places=9)
@@ -124,24 +124,24 @@ class Pairing(unittest.TestCase):
 
 
 class Comparability(unittest.TestCase):
-    def ident(self, commit, pacote="sha1", xml="x1", cpus="0,1", params="{}"):
-        return {"commit": commit, "pacote": pacote, "sha256 do pacote": "abc", "XML da carga (md5)": xml,
-                "CPUs": cpus, "parâmetros": params}
+    def ident(self, commit, package="sha1", xml="x1", cpus="0,1", params="{}"):
+        return {"commit": commit, "package": package, "package sha256": "abc", "workload XML (md5)": xml,
+                "CPUs": cpus, "params": params}
 
     def test_mixed_commits_in_one_group_is_not_comparable(self):
-        # pbm_off de 02/12 juntado com a BASE de 01/12 no mesmo grupo (TPC-H): commit diferente
-        mixed = [("grupo", self.ident("c_0112")), ("grupo", self.ident("c_0212"))]
+        # two builds mixed in the same group: different commit
+        mixed = [("group", self.ident("c_0112")), ("group", self.ident("c_0212"))]
         c = L.comparability(mixed, paired=False)
         self.assertFalse(c["comparable"])
         self.assertEqual(c["diff"], ["commit"])
-        self.assertEqual(c["commits"], {"grupo": "c_0112"})  # o primeiro commit do braço
+        self.assertEqual(c["commits"], {"group": "c_0112"})  # the arm's first commit
 
     def test_commits_of_two_groups_are_reported_per_group(self):
-        # cada grupo com um commit só: a comparação entre grupos é a diferença de versão, não erro de grupo
+        # one commit per group: the difference between groups is the version, not a group error
         rounds = [("base", self.ident("c_0112")), ("base", self.ident("c_0112")),
                   ("pbm_off", self.ident("c_0212")), ("pbm_off", self.ident("c_0212"))]
         self.assertEqual(L.differing_keys(rounds, paired=False), ["commit"])
-        self.assertEqual(L.differing_keys(rounds, paired=True), [])  # pareado: commit por braço, cada um igual
+        self.assertEqual(L.differing_keys(rounds, paired=True), [])  # paired: one commit per arm, each consistent
 
     def test_same_group_same_commit_is_comparable(self):
         c = L.comparability([("a", self.ident("c1")), ("a", self.ident("c1"))], paired=False)
@@ -149,10 +149,10 @@ class Comparability(unittest.TestCase):
         self.assertEqual(c["diff"], [])
 
     def test_different_package_or_xml_is_not_comparable(self):
-        c = L.comparability([("a", self.ident("c1")), ("a", self.ident("c1", pacote="sha2"))], paired=False)
-        self.assertEqual(c["diff"], ["pacote"])
+        c = L.comparability([("a", self.ident("c1")), ("a", self.ident("c1", package="sha2"))], paired=False)
+        self.assertEqual(c["diff"], ["package"])
         c2 = L.comparability([("a", self.ident("c1")), ("a", self.ident("c1", xml="x2"))], paired=False)
-        self.assertEqual(c2["diff"], ["XML da carga (md5)"])
+        self.assertEqual(c2["diff"], ["workload XML (md5)"])
 
     def test_paired_allows_commit_per_arm_but_not_within_arm(self):
         ok = [("off", self.ident("c_off")), ("all", self.ident("c_all")),
@@ -162,8 +162,8 @@ class Comparability(unittest.TestCase):
                ("all", self.ident("c_all")), ("all", self.ident("c_all"))]
         self.assertEqual(L.differing_keys(bad, paired=True), ["commit"])
         params = [("off", self.ident("c", params='{"a":1}')), ("all", self.ident("c", params='{"a":2}'))]
-        self.assertEqual(L.differing_keys(params, paired=True), [])  # parâmetros diferem entre braços: esperado
-        self.assertEqual(L.differing_keys(params, paired=False), ["parâmetros"])
+        self.assertEqual(L.differing_keys(params, paired=True), [])  # params differ between arms: expected
+        self.assertEqual(L.differing_keys(params, paired=False), ["params"])
 
 
 if __name__ == "__main__":

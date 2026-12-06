@@ -10,7 +10,7 @@
   "start_server": {
     "1": {
       "script": "start_server.sh",
-      "description": "Start the round's target (base on 5432, version on 5433) on CPUs 0,1 with benchmark_pg.conf, the version's frozen params and the arm params; record every setting",
+      "description": "Start the round's target (base on 5432, version on 5433) on CPUs 0,1 with config/benchmark_pg.conf, the version's frozen params and the arm params; record every setting",
       "scope": "round", "timeout_s": 600
     }
   },
@@ -70,7 +70,7 @@
   "compile_version": {
     "1": {
       "script": "compile_version.sh",
-      "description": "Compile what is checked out in PG19_NEW as versions/<name>_<UTC time> (2_compile.sh), with a description",
+      "description": "Compile what is checked out in PG19_NEW as versions/<name>_<UTC time> (scripts/2_compile.sh), with a description",
       "scope": "any", "timeout_s": 7200,
       "params": {
         "name": {"required": true, "description": "approach name (lowercase, digits, - or _)"},

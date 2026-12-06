@@ -5,12 +5,11 @@ set -e
 
 if [ -z "$1" ]; then
     echo "Usage: $0 <target>"
-    echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão atual)"
+    echo "  target: base (port 5432), a version name, or 5433 (current version)"
     exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/lib_targets.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib_targets.sh"
 resolve_target "$1"
 POSTGRES_BIN_DIR="$BIN_DIR"
 POSTGRES_DATA_DIR="$DATA_DIR"
@@ -20,7 +19,7 @@ echo "=== Starting Postgres ($LABEL) on port $PORT ==="
 # 1. Verify Postgres installation
 if [ ! -d "$POSTGRES_BIN_DIR" ]; then
     echo "Error: Postgres binaries not found at $POSTGRES_BIN_DIR."
-    echo "Please run ./2_compile.sh base first."
+    echo "Please run scripts/2_compile.sh base first."
     exit 1
 fi
 
@@ -32,10 +31,10 @@ if [ -n "$RUNNING" ] && [ "$RUNNING" != "$LABEL" ]; then
     exit 1
 fi
 
-# 2. The data directory comes from a frozen package (or from 3_create_snapshot.sh)
+# 2. The data directory comes from a frozen package (or from scripts/3_create_snapshot.sh)
 if [ ! -f "$POSTGRES_DATA_DIR/PG_VERSION" ]; then
     echo "Error: No data directory at $POSTGRES_DATA_DIR."
-    echo "Restore a frozen package first: ./restore_data.sh <ycsb|tpcc|tpch>"
+    echo "Restore a frozen package first: scripts/restore_data.sh <ycsb|tpcc|tpch> (benchlab does it in every round)"
     exit 1
 fi
 
@@ -46,14 +45,14 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
         echo "Warning: Port $PORT seems to be in use. Postgres start might fail or conflict."
     fi
 
-    # Build runtime options from benchmark_pg.conf (both ports) and the
+    # Build runtime options from config/benchmark_pg.conf (both ports) and the
     # parameters frozen with the version (5433 only). Extra options can be passed via
     # the EXTRA_PG_OPTS environment variable (e.g. "-c debug_io_direct=data").
     PG_OPTS="-p $PORT"
     load_conf() {
         local conf_file=$1
         [ -f "$conf_file" ] || return 0
-        echo "Applying runtime parameters from ${conf_file#"$SCRIPT_DIR/"}:"
+        echo "Applying runtime parameters from ${conf_file#"$ROOT_DIR/"}:"
         while IFS= read -r line || [ -n "$line" ]; do
             line="${line%%#*}"
             line="$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
@@ -66,7 +65,7 @@ if ! "$POSTGRES_BIN_DIR/pg_ctl" status -D "$POSTGRES_DATA_DIR" >/dev/null 2>&1; 
             PG_OPTS="$PG_OPTS -c $key=$val"
         done < "$conf_file"
     }
-    load_conf "$SCRIPT_DIR/benchmark_pg.conf"
+    load_conf "$CONFIG_DIR/benchmark_pg.conf"
     if [ "$PORT" = "5433" ]; then
         load_conf "$VERSION_DIR/version.conf"
     fi

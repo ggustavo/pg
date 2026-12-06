@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Gera, UMA única vez, o pacote congelado de dados de cada workload:
+# Creates, ONCE, the frozen data package of each workload:
 #   snapshots/data_<workload>_scale_factor_<x>.tar.zst  (+ .sha256, .json, .load.log)
-# Os mesmos pacotes servem para a base e para todas as versões novas.
+# The same packages serve the baseline and every new version.
 
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/lib_targets.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib_targets.sh"
 
 if [ -z "$1" ]; then
     echo "Usage: $0 <workload|all>"
@@ -59,7 +58,7 @@ for workload in "${WORKLOADS[@]}"; do
     echo "=== [$NAME] 1/5 New empty cluster ==="
     remove_data
     TZ=Etc/UTC "$BIN_DIR/initdb" -U postgres -D "$DATA_DIR" --encoding=UTF8 --locale=C.UTF-8 > "$LOAD_LOG" 2>&1
-    "$SCRIPT_DIR/start.sh" base >> "$LOAD_LOG" 2>&1
+    "$LIB_DIR/start.sh" base >> "$LOAD_LOG" 2>&1
     "${PSQL[@]}" -d postgres -q -c "ALTER USER postgres PASSWORD 'postgres';" -c "CREATE DATABASE $workload;"
 
     echo "=== [$NAME] 2/5 Loading data with BenchBase (log: $LOAD_LOG) ==="
@@ -83,7 +82,7 @@ for workload in "${WORKLOADS[@]}"; do
     DB_BYTES="$("${PSQL[@]}" -d postgres -Atc "SELECT pg_database_size('$workload');")"
 
     echo "=== [$NAME] 4/5 Clean shutdown and packaging ==="
-    "$SCRIPT_DIR/stop.sh" base >> "$LOAD_LOG" 2>&1
+    "$LIB_DIR/stop.sh" base >> "$LOAD_LOG" 2>&1
     if ! "$BIN_DIR/pg_controldata" -D "$DATA_DIR" | grep -qE '^Database cluster state: +shut down$'; then
         echo "Error: Cluster was not shut down cleanly."
         exit 1
@@ -100,7 +99,7 @@ for workload in "${WORKLOADS[@]}"; do
     (cd "$SNAPSHOT_DIR" && sha256sum "$NAME.tar.zst" > "$NAME.sha256")
     XML_MD5="$(md5sum "$SAMPLE_DIR/sample_${workload}_config.xml" | cut -c1-32)"
     python3 -I - "$SNAPSHOT_DIR/$NAME.json" "$NAME" "$workload" "$SF" \
-        "$(git -C "$SCRIPT_DIR/PG19_BASE" rev-parse HEAD)" "$DB_BYTES" "$(stat -c %s "$ARCHIVE")" \
+        "$(git -C "$ROOT_DIR/PG19_BASE" rev-parse HEAD)" "$DB_BYTES" "$(stat -c %s "$ARCHIVE")" \
         "$(cut -d' ' -f1 "$SNAPSHOT_DIR/$NAME.sha256")" "$XML_MD5" "$(( $(date +%s) - STARTED ))" "$TABLES" <<'PYEOF'
 import datetime, json, sys
 path, name, workload, sf, commit, db_bytes, size, sha, xml_md5, seconds, tables = sys.argv[1:]

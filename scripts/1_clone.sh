@@ -3,12 +3,12 @@
 # Exit immediately if a command exits with a non-zero status
 set -e
 
-# Get the directory where this script is located
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Everything is cloned into the project root (the parent of scripts/)
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-PG19_BASE_DIR="$SCRIPT_DIR/PG19_BASE"
-PG19_NEW_DIR="$SCRIPT_DIR/PG19_NEW"
-BENCHBASE_DIR="$SCRIPT_DIR/benchbase"
+PG19_BASE_DIR="$ROOT_DIR/PG19_BASE"
+PG19_NEW_DIR="$ROOT_DIR/PG19_NEW"
+BENCHBASE_DIR="$ROOT_DIR/benchbase"
 
 # 1. Setup PG19_BASE Postgres Repository
 echo "=== Setting up Postgres (PG19_BASE) ==="

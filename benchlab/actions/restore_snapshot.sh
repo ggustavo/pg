@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recreate data/ from the workload's frozen package (same steps as lib_targets.sh restore_snapshot).
+# Recreate data/ from the workload's frozen package (same steps as scripts/lib_targets.sh restore_snapshot).
 source "$(dirname "$0")/common.sh"
 in_round || { echo "restore_snapshot needs a round" >&2; exit 2; }
 

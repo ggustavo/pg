@@ -13,8 +13,7 @@ if [ -z "$PORT" ]; then
     exit 0
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/lib_targets.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib_targets.sh"
 if [ "$PORT" = "5433" ] && [ -z "$(default_version)" ]; then
     echo "=== Checking Status for port 5433 ==="
     echo "Status: OFFLINE (no compiled version)"

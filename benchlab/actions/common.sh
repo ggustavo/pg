@@ -2,9 +2,8 @@
 set -euo pipefail
 
 : "${BL_PG_DIR:?run actions through bl}"
-SCRIPT_DIR="$BL_PG_DIR"
 # shellcheck source=/dev/null
-source "$BL_PG_DIR/lib_targets.sh"
+source "$BL_PG_DIR/scripts/lib_targets.sh"
 export PGPASSWORD=postgres
 
 in_round() { [ -n "${BL_ROUND_DIR:-}" ]; }

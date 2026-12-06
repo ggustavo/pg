@@ -1,15 +1,19 @@
+# Sources, builds and runtime data (large or machine-specific)
 postgres/
 benchbase/
+benchbase-postgres/
 PG19_BASE/
 PG19_NEW/
 versions/
 data/
 snapshots/
-benchbase-postgres/
-visualization/venv/
+benchlab/data/
+benchlab/venv/
+
+# Python
 __pycache__/
 *.pyc
+
+# Secrets
 .env
 *.env
-visualization/.env
-visualization/server.log

@@ -5,12 +5,11 @@ set -e
 
 if [ -z "$1" ]; then
     echo "Usage: $0 <target>"
-    echo "  target: base (porta 5432), nome de uma versão ou 5433 (versão em execução)"
+    echo "  target: base (port 5432), a version name, or 5433 (running version)"
     exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/lib_targets.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib_targets.sh"
 if [ "$1" = "5433" ] && [ -z "$(running_version)" ]; then
     echo "Postgres on port 5433 is not running."
     exit 0

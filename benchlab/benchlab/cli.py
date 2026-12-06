@@ -221,6 +221,10 @@ def cmd_results(a):
 def cmd_compare(a):
     con = store.connect()
     data = compare.build(con, a.columns, ref=a.ref or a.columns[0])
+    for col in data["columns"]:
+        if col.get("missing"):
+            print(f"{col['spec']}: no valid official rounds (scratch rounds need <condition>@<execution>; see bl results --scratch)",
+                  file=sys.stderr)
     print(compare.text_table(data, a.metrics.split(",") if a.metrics else None))
 
 

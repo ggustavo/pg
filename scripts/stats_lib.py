@@ -1,16 +1,16 @@
-"""Contas estatísticas do projeto (ORG-02 O1). Só a biblioteca padrão, sem scipy.
+"""The project's statistics. Standard library only, no scipy.
 
-Uma conta só: summarize.py (resumos e análise), battery_meta.py e o painel (visualization/server.py)
-importam daqui. Nada de estatística reimplementada em outro lugar.
+One implementation: benchlab (benchlab/compare.py) imports from here, as did the legacy scripts.
+No statistics are reimplemented anywhere else.
 
-- t_quantile(p, gl): quantil da t de Student (função beta incompleta regularizada + bisseção).
-- mean_ci(xs): média, desvio-padrão amostral, CV e IC95 % com t(0,975; n−1)·s/√n.
-- pair_summary(ds): diferenças de pares: D, s_d e IC = D ± fator·s_d.
-    O fator é t(0,975; n−1)/√n arredondado a 2 casas (3 pares → 2,48), como nos summary.md do REVIEW-5.
-- welch(a, b): diferença de médias de grupos não pareados, IC95 % de Welch (gl de Welch–Satterthwaite).
-- detectable(D, meia_largura, piso): "sim" se o IC não contém 0 e |D| passa do piso.
-- make_pairs(braco_por_posicao, controle): blocos (1,2), (3,4), ... com um braço de cada.
-- comparability(...): quais campos (commit, pacote, XML, CPUs, parâmetros) diferem entre rodadas.
+- t_quantile(p, df): Student's t quantile (regularized incomplete beta function + bisection).
+- mean_ci(xs): mean, sample standard deviation, CV and 95% CI with t(0.975; n-1)·s/√n.
+- pair_summary(ds): paired differences: D, s_d and CI = D ± factor·s_d.
+    The factor is t(0.975; n-1)/√n rounded to 2 decimals (3 pairs -> 2.48).
+- welch(a, b): difference of means of unpaired groups, Welch 95% CI (Welch-Satterthwaite df).
+- detectable(D, half_width, floor): true if the CI excludes 0 and |D| exceeds the floor.
+- make_pairs(arm_by_pos, control): blocks (1,2), (3,4), ... with one arm each.
+- comparability(...): which fields (commit, package, XML, CPUs, params) differ between rounds.
 """
 import math
 import statistics
@@ -18,10 +18,10 @@ import statistics
 PAIR_FACTOR_DECIMALS = 2
 
 
-# ----------------------------------------------------------------- t de Student
+# ----------------------------------------------------------------- Student's t
 
 def _betacf(a, b, x):
-    """Fração contínua da função beta incompleta (Numerical Recipes, método de Lentz)."""
+    """Continued fraction of the incomplete beta function (Numerical Recipes, Lentz's method)."""
     tiny = 1e-300
     qab, qap, qam = a + b, a + 1.0, a - 1.0
     c = 1.0
@@ -57,7 +57,7 @@ def _betacf(a, b, x):
 
 
 def _betai(a, b, x):
-    """Função beta incompleta regularizada I_x(a, b)."""
+    """Regularized incomplete beta function I_x(a, b)."""
     if x <= 0.0:
         return 0.0
     if x >= 1.0:
@@ -70,18 +70,18 @@ def _betai(a, b, x):
 
 
 def t_cdf(t, df):
-    """P(T ≤ t) para a t de Student com df graus de liberdade (df pode ser real, como em Welch)."""
+    """P(T <= t) for Student's t with df degrees of freedom (df may be real, as in Welch)."""
     if df <= 0:
-        raise ValueError("df deve ser positivo")
+        raise ValueError("df must be positive")
     x = df / (df + t * t)
     tail = 0.5 * _betai(df / 2.0, 0.5, x)
     return 1.0 - tail if t > 0 else tail
 
 
 def t_quantile(p, df):
-    """Quantil de ordem p da t de Student com df graus de liberdade (bisseção sobre t_cdf)."""
+    """Quantile p of Student's t with df degrees of freedom (bisection over t_cdf)."""
     if not 0.0 < p < 1.0:
-        raise ValueError("p deve estar entre 0 e 1")
+        raise ValueError("p must be between 0 and 1")
     if p == 0.5:
         return 0.0
     if p < 0.5:
@@ -99,30 +99,30 @@ def t_quantile(p, df):
 
 
 def t975(df):
-    """t(0,975; df): meia-largura do IC95 % em unidades de erro padrão."""
+    """t(0.975; df): half-width of the 95% CI in standard errors."""
     return t_quantile(0.975, df)
 
 
-# ----------------------------------------------------------------- descritivas e IC
+# ----------------------------------------------------------------- descriptive stats and CI
 
 def mean(xs):
     return statistics.fmean(xs)
 
 
 def sd(xs):
-    """Desvio-padrão amostral (n−1); 0 quando há uma só observação."""
+    """Sample standard deviation (n-1); 0 with a single observation."""
     return statistics.stdev(xs) if len(xs) > 1 else 0.0
 
 
 def cv_pct(xs):
-    """Coeficiente de variação em %: 100·s/média."""
+    """Coefficient of variation in %: 100·s/mean."""
     return 100.0 * sd(xs) / mean(xs)
 
 
 def mean_ci(xs, conf=0.95):
-    """Média, desvio, CV e IC da média: média ± t(0,975; n−1)·s/√n. Com n < 2 o IC não existe."""
+    """Mean, sd, CV and CI of the mean: mean ± t(0.975; n-1)·s/√n. With n < 2 there is no CI."""
     if conf != 0.95:
-        raise ValueError("só o IC de 95 % é usado no projeto")
+        raise ValueError("the project only uses the 95% CI")
     n = len(xs)
     m = mean(xs)
     s = sd(xs)
@@ -138,18 +138,18 @@ def mean_ci(xs, conf=0.95):
     }
 
 
-# ----------------------------------------------------------------- pares
+# ----------------------------------------------------------------- pairs
 
 def pair_factor(n):
-    """Fator do IC de D (n pares): t(0,975; n−1)/√n, arredondado a 2 casas (n = 3 → 2,48)."""
+    """CI factor of D (n pairs): t(0.975; n-1)/√n, rounded to 2 decimals (n = 3 -> 2.48)."""
     return round(t975(n - 1) / math.sqrt(n), PAIR_FACTOR_DECIMALS)
 
 
 def pair_summary(ds):
-    """D = média das diferenças de pares, s_d = desvio-padrão, IC = D ± fator·s_d (§M.3 do REVIEW-2)."""
+    """D = mean of the paired differences, s_d = standard deviation, CI = D ± factor·s_d."""
     n = len(ds)
     if n < 2:
-        raise ValueError("análise pareada precisa de 2 pares ou mais")
+        raise ValueError("paired analysis needs 2 pairs or more")
     d_mean = mean(ds)
     s_d = sd(ds)
     half = pair_factor(n) * s_d
@@ -157,14 +157,14 @@ def pair_summary(ds):
 
 
 def detectable(d_mean, half, floor):
-    """Detectável: o IC não contém 0 e |D| passa do piso da métrica."""
+    """Detectable: the CI excludes 0 and |D| exceeds the metric's floor."""
     return ((d_mean - half > 0) or (d_mean + half < 0)) and abs(d_mean) > floor
 
 
 def make_pairs(arm_by_pos, control):
-    """Blocos (1,2), (3,4), ... Devolve ([(pos_controle, pos_tratamento)], [blocos incompletos]).
+    """Blocks (1,2), (3,4), ... Returns ([(control_pos, treatment_pos)], [incomplete blocks]).
 
-    arm_by_pos: dict posição → braço. Cada bloco completo tem de ter um braço de cada.
+    arm_by_pos: dict position -> arm. Every complete block must have one of each arm.
     """
     if not arm_by_pos:
         return [], []
@@ -175,19 +175,19 @@ def make_pairs(arm_by_pos, control):
             incomplete.append((a, b))
             continue
         if arm_by_pos[a] == arm_by_pos[b]:
-            raise ValueError(f"bloco ({a},{b}) tem o mesmo braço nas duas posições ({arm_by_pos[a]})")
+            raise ValueError(f"block ({a},{b}) has the same arm in both positions ({arm_by_pos[a]})")
         ctrl, treat = (a, b) if arm_by_pos[a] == control else (b, a)
         pairs.append((ctrl, treat))
     return pairs, incomplete
 
 
-# ----------------------------------------------------------------- não pareado (Welch)
+# ----------------------------------------------------------------- unpaired (Welch)
 
 def welch(a, b):
-    """Diferença de médias B − A com IC95 % de Welch (gl de Welch–Satterthwaite)."""
+    """Difference of means B - A with Welch 95% CI (Welch-Satterthwaite df)."""
     na, nb = len(a), len(b)
     if na < 2 or nb < 2:
-        raise ValueError("Welch precisa de 2 observações em cada grupo")
+        raise ValueError("Welch needs 2 observations in each group")
     ma, mb = mean(a), mean(b)
     va, vb = statistics.variance(a) / na, statistics.variance(b) / nb
     se = math.sqrt(va + vb)
@@ -201,16 +201,16 @@ def welch(a, b):
             "df": df, "half": half, "lo": diff - half, "hi": diff + half}
 
 
-# ----------------------------------------------------------------- comparabilidade
+# ----------------------------------------------------------------- comparability
 
-PAIRED_SHARED_EXCEPT = ("commit", "parâmetros")
+PAIRED_SHARED_EXCEPT = ("commit", "params")
 
 
 def differing_keys(arms_ids, paired):
-    """Campos que mudam entre rodadas.
+    """Fields that change between rounds.
 
-    arms_ids: lista de (braço, identidade) por rodada. Na análise pareada, commit e parâmetros só
-    precisam ser iguais dentro de cada braço; os demais campos, iguais em todas as rodadas.
+    arms_ids: list of (arm, identity) per round. In a paired analysis, commit and params only have
+    to match within each arm; every other field must match across all rounds.
     """
     if not arms_ids:
         return []
@@ -229,7 +229,7 @@ def differing_keys(arms_ids, paired):
 
 
 def comparability(arms_ids, paired):
-    """Resultado completo: campos que diferem, campos comuns, commit por braço (quando pareado)."""
+    """Full result: differing fields, common fields, commit per arm (when paired)."""
     diff = differing_keys(arms_ids, paired)
     first = arms_ids[0][1] if arms_ids else {}
     commits = {}

@@ -52,7 +52,7 @@ cd pg/benchlab
 | Key | Meaning |
 |---|---|
 | `workloads` | Names from `catalog/workloads.json` (`ycsb_b`, `ycsb_a`, `tpcc`, `tpch`, `tpch_q1q6`, `tpch_micro`, `tpch_mixed`). Rounds repeat the order for each workload. |
-| `arms` | One capital letter each. `target` is `base` or a compiled version name. `params` are PostgreSQL settings passed at start (`-c key=value`, last wins over `benchmark_pg.conf` and the version's frozen params). |
+| `arms` | One capital letter each. `target` is `base` or a compiled version name. `params` are PostgreSQL settings passed at start (`-c key=value`, last wins over `config/benchmark_pg.conf` and the version's frozen params). |
 | `order` | The sequence of arms, e.g. `A`, `AAA`, `ABBAAB`. Default: each arm once. |
 | `benchbase`, `benchbase_per_workload` | XML overrides: `terminals`, `time`, `warmup`, `weights`, `rate`, `randomSeed`, `selectivity`, `serial`. They change the condition (see below). |
 | `round` | Steps of every round. Default: the 8 standard steps above. |
@@ -87,7 +87,7 @@ Runbooks shared by the team live in `runbooks/`. A runbook file can also live an
 | `check_log` | round | Fails on `PANIC`, `TRAP` or a process killed by a signal. Writes `log_errors.txt`. |
 | `extract_metrics` | round | Computes the metrics and the condition key and stores them for comparison. |
 | `explain_queries` | round | EXPLAINs a folder of `.sql` files. With `compare_to`, fails when the plans change. |
-| `compile_version` | any | `2_compile.sh <name> --description ...` under the same lock. |
+| `compile_version` | any | `scripts/2_compile.sh <name> --description ...` under the same lock. |
 | `shell` | any | Any command. Inside a round the `BL_*` variables are set. |
 
 **Versioning rule.** A published action version is never edited. A change in behavior gets a new number (and usually a new script), so old executions keep meaning what they meant. Each step also records the SHA-256 of its script; if a script changes under an existing execution, the step notes it.
@@ -141,7 +141,7 @@ Rounds with the same key are grouped automatically, even across executions.
 ```
 
 - **Column forms:** `<key>` (all official valid rounds), `<key>@<execution>` (one execution) or `r<round id>`.
-- **Values:** mean ± half-width of the 95% confidence interval (t distribution, `pg/stats_lib.py`), and Δ against the first column (or `--ref`), in % or in percentage points for ratios.
+- **Values:** mean ± half-width of the 95% confidence interval (t distribution, `pg/scripts/stats_lib.py`), and Δ against the first column (or `--ref`), in % or in percentage points for ratios.
 - **Settings:** recorded per round. The listed ones and every setting that differs between columns are shown without averaging. "varies" means rounds inside one column disagree, which should not happen.
 
 The web page `/compare` shows the same table with a fixed first column. Click a metric or setting name for its explanation. Metric documentation is in `catalog/metrics.json` and setting documentation in `catalog/settings.json`.
@@ -156,9 +156,10 @@ pg/benchlab/                 (Git)
   catalog/                   actions.json, workloads.json, metrics.json, settings.json
   runbooks/*.json            shared runbooks
   web/                       Flask app (read-only), templates, static, run.sh
-Shared/benchlab-data/        (not in Git)
-  state.sqlite               executions, rounds, steps, metrics, settings
-  runs/<id>_<runbook>/       runbook.json, spec.json, runner.log, logs/<step>.out|.err,
+  data/                      runtime data, ignored by Git (BENCHLAB_HOME overrides it)
+    state.sqlite             executions, rounds, steps, metrics, settings
+    web_5050.log, .pid       web app log and process id
+    runs/<id>_<runbook>/     runbook.json, spec.json, runner.log, logs/<step>.out|.err,
                              rounds/<seq>_<workload>_<arm>/  (BenchBase output, pg stats, server.log,
                                                               settings.tsv, start.json, metrics.json)
 ```
