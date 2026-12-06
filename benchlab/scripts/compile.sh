@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Usage: compile.sh <name> --description "what changed"   |   compile.sh base [--clean]
-# Build PG19_NEW as a frozen version in versions/<name>_<UTC time>, or rebuild the baseline.
+# Usage: compile.sh <algorithm> --description "what changed"   |   compile.sh base [--clean]
+# Build algorithms/<algorithm> as a frozen version in versions/<algorithm>_<UTC time>, or rebuild the baseline.
 set -e
 
 # Sources, versions and config live in the project root (pg/, two levels up)
@@ -10,7 +10,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TARGET=$1
 if [ -z "$TARGET" ]; then
     echo "Usage: $0 base [--clean|-c]"
-    echo "       $0 <approach-name> [--description TEXT]   (e.g. $0 harx -> versions/harx_YYYY_MM_DD_HH_MM)"
+    echo "       $0 <algorithm> [--description TEXT]   (e.g. $0 pbm -> versions/pbm_YYYY_MM_DD_HH_MM)"
     exit 1
 fi
 
@@ -31,14 +31,19 @@ if [ "$TARGET" = "base" ]; then
     POSTGRES_DIR="$ROOT_DIR/PG19_BASE"
     INSTALL_DIR="$POSTGRES_DIR/tmp_install"
 else
-    # A new frozen version built from whatever is checked out in PG19_NEW
+    # A new frozen version built from the algorithm's own folder
     if ! [[ "$TARGET" =~ ^[a-z][a-z0-9_-]{0,29}$ ]] || [[ "$TARGET" =~ ^(new|all|base.*)$ ]] || [[ "$TARGET" =~ (pgsql|postgres) ]]; then
-        echo "Error: Invalid approach name '$TARGET'."
+        echo "Error: Invalid algorithm name '$TARGET'."
         echo "Use lowercase letters, digits, '-' or '_' (max 30, starting with a letter); 'new', 'all' and 'base*' are reserved."
         exit 1
     fi
     LABEL="${TARGET}_$(date +%Y_%m_%d_%H_%M)"
-    POSTGRES_DIR="$ROOT_DIR/PG19_NEW"
+    POSTGRES_DIR="$ROOT_DIR/algorithms/$TARGET"
+    if [ ! -d "$POSTGRES_DIR" ]; then
+        echo "Error: no algorithm '$TARGET'. Create it with new_algorithm.sh $TARGET. Existing:"
+        ls "$ROOT_DIR/algorithms" 2>/dev/null | sed 's/^/  - /'
+        exit 1
+    fi
     INSTALL_DIR="$ROOT_DIR/versions/$LABEL"
     FORCE_CLEAN=true
     if [ -e "$INSTALL_DIR" ]; then
@@ -125,14 +130,15 @@ if [ "$TARGET" != "base" ]; then
     done
 
     # Freeze the runtime parameters and record where the binaries came from
-    cp "$ROOT_DIR/benchlab/config/benchmark_pg_new.conf" "$INSTALL_DIR/version.conf"
+    ALGO_CONF="$ROOT_DIR/benchlab/config/algorithms/$TARGET.conf"
+    if [ -f "$ALGO_CONF" ]; then cp "$ALGO_CONF" "$INSTALL_DIR/version.conf"; else : > "$INSTALL_DIR/version.conf"; fi
     git update-index -q --refresh || true
     DIRTY=false
     if [ -n "$(git status --porcelain)" ]; then
         DIRTY=true
         git status --porcelain > "$INSTALL_DIR/uncommitted.txt"
         git diff HEAD > "$INSTALL_DIR/uncommitted.patch"
-        echo "Warning: PG19_NEW has uncommitted changes (saved in versions/$LABEL/)."
+        echo "Warning: algorithms/$TARGET has uncommitted changes (saved in versions/$LABEL/)."
     fi
     chmod -R a-w "$INSTALL_DIR/bin" "$INSTALL_DIR/lib" "$INSTALL_DIR/share" "$INSTALL_DIR/include"
     python3 -I - "$INSTALL_DIR" "$LABEL" "$TARGET" "$(git rev-parse HEAD)" "$(git rev-parse --abbrev-ref HEAD)" "$DIRTY" "$DESCRIPTION" <<'PYEOF'

@@ -3,7 +3,7 @@
 Infrastructure to compile, run and compare PostgreSQL 19 builds with new buffer replacement policies, under OLTP and OLAP workloads (YCSB, TPC-C, TPC-H) driven by [CMU BenchBase](https://github.com/cmu-db/benchbase).
 
 - **PG19_BASE** (port 5432) is the untouched baseline (`REL_19_STABLE`).
-- **Named versions** of new approaches are frozen builds of `PG19_NEW` and run on port 5433.
+- Each new algorithm has its own source folder in `algorithms/`; **versions** are frozen builds of those folders and run on port 5433.
 - Experiments are defined and run with **[benchlab](benchlab/README.md)**: YAML runbooks (lists of commands), ready-made scripts, a background runner and a read-only comparison page on port 5050.
 
 ## Layout
@@ -12,7 +12,7 @@ Infrastructure to compile, run and compare PostgreSQL 19 builds with new buffer 
 |---|---|
 | `benchlab/` | Everything we run: runbooks, scripts, PostgreSQL parameters and the web app (see its README) |
 | `PG19_BASE/` | Untouched PostgreSQL 19 baseline, port 5432 |
-| `PG19_NEW/` | Source workshop: whatever is checked out here is what the next version is built from |
+| `algorithms/<name>/` | Source of one algorithm, already on its own branch (git worktrees sharing the hidden `algorithms/.repo`) |
 | `versions/<name>_YYYY_MM_DD_HH_MM/` | Frozen version: binaries, `version.conf` and `version.json` (commit, branch, description) |
 | `data/` | The only database cluster, recreated from a frozen package before every measurement |
 | `snapshots/` | Frozen data packages, one per workload |
@@ -36,14 +36,19 @@ benchlab/scripts/create_snapshot.sh all               # frozen data packages, on
 cd benchlab && python3 -m venv venv && venv/bin/pip install -r web/requirements.txt
 ```
 
-## Building a version
+## Algorithms and versions
 
 ```bash
+benchlab/scripts/new_algorithm.sh harx          # algorithms/harx, branch exp/harx, from the baseline
+benchlab/scripts/new_algorithm.sh harx2 pbm     # or starting from another algorithm
+# edit the code in algorithms/harx, commit and push there as in any Git folder
 benchlab/scripts/compile.sh harx --description "CLOCK with scan-resistant admission, first try"
 # -> versions/harx_2026_12_01_14_30 (UTC build time), with commit, branch and description
 ```
 
-Every version is a full clean build of what is checked out in `PG19_NEW`. Parameters in `benchlab/config/benchmark_pg_new.conf` are frozen into the version. Runtime parameters can also be passed to `start.sh -c`; they are recorded with each result. Uncommitted source changes are allowed but flagged (`dirty`) and saved with the version. `benchlab/scripts/compile.sh base --clean` rebuilds the baseline; do it only when asked, as it changes the reference binaries.
+Every version is a full clean build of that algorithm's folder, so there is no branch switching. The parameters in `benchlab/config/algorithms/<name>.conf` are frozen into the version; runtime parameters can also be passed to `start.sh -c`, and are recorded with each result. Uncommitted source changes are allowed but flagged (`dirty`) and saved with the version.
+
+To drop an algorithm folder (the branch is kept): `git -C algorithms/.repo worktree remove ../<name>`. `benchlab/scripts/compile.sh base --clean` rebuilds the baseline; do it only when asked, as it changes the reference binaries.
 
 ## Running and comparing
 

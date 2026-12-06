@@ -15,14 +15,14 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Item | State |
 |---|---|
 | Clean baseline (CLOCK) | `PG19_BASE`, commit `f8d8ce3e23` (port 5432) |
-| PBM baseline on PG19 | `PG19_NEW`, branch `pbm-port`, commit `b50557480e` (port 5433). Validated and closed (`pbm_off_2026_12_02_15_06`, `pbm_all_2026_12_02_15_08`, `pbm_all_nostack_2026_12_02_15_10`) |
+| PBM baseline on PG19 | `algorithms/pbm` (branch `pbm-port-validade`); measured versions built from `pbm-port`, commit `b50557480e` (port 5433). Validated and closed (`pbm_off_2026_12_02_15_06`, `pbm_all_2026_12_02_15_08`, `pbm_all_nostack_2026_12_02_15_10`) |
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
 | Next step | EXP-09 done: port validated only on point-access workloads (2 of 5 by the criterion). EXP-10 done (D0–D3): the serial TPC-H divergence comes from the environment (parallel workers + Linux cache); in the same environment PBM19 repeats the original (unstable, +3.95 % × +6.5 % of pages). H0 and H2 rejected, H1 and H3 confirmed. Next: user's decision. Details in `research/analyses/01-baseline-clock-vs-pbm.md` §6 |
 
 ## Operating protocol
-- **Build (`PG-Dev`, `benchlab/scripts/compile.sh <name> --description "..."`)**: creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/benchmark_pg_new.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
+- **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
 - **Measurement (benchlab runbooks)**: each measurement is `restore.sh` (SHA-256 checked), `start.sh`, `benchmark.sh`, `save.sh` (checks the server log) and `stop.sh`. See `benchlab/README.md`.
 - **Common configuration (`benchlab/config/benchmark_pg.conf`)**: `shared_buffers=128MB`, `debug_io_direct=data`, `track_io_timing=on`, `track_wal_io_timing=on`, `log_checkpoints=on`; `io_method=worker` is the server default.
 - **CPU split and lock**: PostgreSQL on cores 0–1; BenchBase, agents, the runner and the web app on cores 2–3. One build or measurement at a time under `/tmp/pg_benchbase_openbot.lock` (never PG19 and PG14 at the same time).

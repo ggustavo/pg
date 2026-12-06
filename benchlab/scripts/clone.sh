@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 
 # Usage: clone.sh
-# Clone the PostgreSQL sources (PG19_BASE, PG19_NEW) and BenchBase into pg/.
+# Clone the PostgreSQL sources (PG19_BASE and algorithms/pbm) and BenchBase into pg/.
 set -e
 
 # Everything is cloned into the project root (pg/, two levels up)
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 PG19_BASE_DIR="$ROOT_DIR/PG19_BASE"
-PG19_NEW_DIR="$ROOT_DIR/PG19_NEW"
+ALGO_DIR="$ROOT_DIR/algorithms"
 BENCHBASE_DIR="$ROOT_DIR/benchbase"
 
 # 1. Setup PG19_BASE Postgres Repository
@@ -22,13 +22,15 @@ fi
 
 echo ""
 
-# 2. Setup PG19_NEW Postgres Repository
-echo "=== Setting up Postgres (PG19_NEW) ==="
-if [ ! -d "$PG19_NEW_DIR" ]; then
-    echo "Cloning Postgres branch PG19_NEW..."
-    git clone -b PG19_NEW "https://github.com/ggustavo/postgres.git" "$PG19_NEW_DIR"
-else
-    echo "PG19_NEW directory already exists. Skipping download."
+# 2. One hidden repository holds the history of all algorithms; each algorithm is a folder (git worktree)
+echo "=== Setting up the algorithms repository ==="
+if [ ! -d "$ALGO_DIR/.repo" ]; then
+    git clone --bare "https://github.com/ggustavo/postgres.git" "$ALGO_DIR/.repo"
+    git -C "$ALGO_DIR/.repo" config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+    git -C "$ALGO_DIR/.repo" fetch -q origin
+fi
+if [ ! -d "$ALGO_DIR/pbm" ]; then
+    git -C "$ALGO_DIR/.repo" worktree add "$ALGO_DIR/pbm" pbm-port-validade
 fi
 
 echo ""

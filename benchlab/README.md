@@ -56,10 +56,11 @@ actions:
 | `stop.sh` | Stops the server. |
 | `status.sh`, `sql.sh "<query>"` | Which server and data are there; psql on the running server. |
 | `explain.sh <folder> [reference]` | EXPLAINs `.sql` files and checks that the plans did not change. |
-| `compile.sh <name> --description "..."` | Builds `PG19_NEW` as a frozen version. |
+| `new_algorithm.sh <name> [from]` | Creates `pg/algorithms/<name>` on branch `exp/<name>`, from the baseline or from another algorithm. |
+| `compile.sh <algorithm> --description "..."` | Builds `pg/algorithms/<algorithm>` as a frozen version. No branch switching. |
 | `create_snapshot.sh <workload>`, `clone.sh` | One-time setup: data packages and sources. |
 
-`config/benchmark_pg.conf` holds the parameters of every server start; `config/benchmark_pg_new.conf` is frozen into the next version.
+`config/benchmark_pg.conf` holds the parameters of every server start; `config/algorithms/<name>.conf` is frozen into each version compiled from that algorithm.
 
 ## Rules of the machine (unchanged)
 
@@ -119,7 +120,7 @@ The web page `/compare` shows the same table with a fixed first column. Click a 
 pg/benchlab/
   runbooks/*.yaml        runbooks
   scripts/               the scripts used by actions
-  config/                PostgreSQL parameters
+  config/                PostgreSQL parameters (common, and one file per algorithm)
   catalog/               workloads.json, metrics.json, settings.json
   benchlab/, bl          command line, runner and statistics (stats_lib.py)
   web/                   read-only web app

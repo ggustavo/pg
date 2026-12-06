@@ -1,16 +1,16 @@
 name: compile_and_test
 description: |
-  Compile what is checked out in PG19_NEW as "myidea" and run a 30 s YCSB-B smoke test.
-  Change the name and the description before running.
+  Compile algorithms/pbm as a new version and run a 30 s YCSB-B smoke test.
+  To test another algorithm, change "pbm" in both places and the description.
 scratch: true
 
 actions:
   - command: bash
-    params: scripts/compile.sh myidea --description "what changed and why"
+    params: scripts/compile.sh pbm --description "what changed and why"
   - command: bash
     params: scripts/restore.sh ycsb_b
   - command: bash
-    params: scripts/start.sh myidea
+    params: scripts/start.sh pbm
   - command: bash
     params: scripts/benchmark.sh ycsb_b --time 30
   - command: bash

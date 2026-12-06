@@ -3,7 +3,7 @@ postgres/
 benchbase/
 benchbase-postgres/
 PG19_BASE/
-PG19_NEW/
+/algorithms/
 versions/
 data/
 snapshots/
