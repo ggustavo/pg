@@ -141,6 +141,15 @@ echo "=== Resetting PostgreSQL statistics ==="
 "${PSQL[@]}" -d postgres -q -o /dev/null -c "SELECT pg_stat_reset_shared('bgwriter'); SELECT pg_stat_reset_shared('io'); SELECT pg_stat_reset_shared('checkpointer'); SELECT pg_stat_reset_shared('wal');"
 
 # Also record the server value of every parameter frozen with the version
+# EXP-10: pg_stat_statements só quando a condição carrega a biblioteca (EXTRA_PG_OPTS). Reset junto do pg_stat_reset.
+if [[ "${EXTRA_PG_OPTS:-}" == *pg_stat_statements* ]]; then
+    "${PSQL[@]}" -d "$DB" -q -o /dev/null -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset();"
+    {
+        echo "# EXTRA_PG_OPTS: $EXTRA_PG_OPTS"
+        "${PSQL[@]}" -d "$DB" -At -F$'\t' -c "SELECT name, setting FROM pg_settings WHERE name IN ('shared_preload_libraries','pg_stat_statements.track','max_parallel_workers_per_gather','pbm_bg_naest_max_age','debug_io_direct') ORDER BY name;"
+    } > "$RESULTS_DIR/effective_settings.txt"
+fi
+
 EXTRA_SETTINGS=""
 if [ -n "$VERSION_DIR" ]; then
     EXTRA_SETTINGS="$(sed -nE "s/^[[:space:]]*([A-Za-z_][A-Za-z0-9_.]*)[[:space:]]*=.*/,'\1'/p" "$VERSION_DIR/version.conf" | tr -d '\n')"
@@ -215,6 +224,11 @@ SELECT json_build_object(
   'psql_pg_statio_user_tables',  (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_statio_user_tables t),
   'psql_pg_statio_user_indexes', (SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM pg_statio_user_indexes t)
 );" > "$STATIO_FILE"
+
+# EXP-10: contadores por consulta (todas as linhas), antes de desligar o servidor
+if [[ "${EXTRA_PG_OPTS:-}" == *pg_stat_statements* ]]; then
+    "${PSQL[@]}" -d "$DB" -At -c "SELECT COALESCE(json_agg(t), '[]'::json) FROM (SELECT query, calls, shared_blks_hit, shared_blks_read, total_exec_time FROM pg_stat_statements) t;" > "$RESULTS_DIR/pg_stat_statements.json"
+fi
 
 python3 -I - "$RESULTS_DIR" "$STATS_FILE" "$STATIO_FILE" <<'PYEOF'
 import glob, json, os, sys
