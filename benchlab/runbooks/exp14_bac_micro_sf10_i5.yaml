@@ -1,0 +1,117 @@
+name: exp14_bac_micro_sf10_i5
+description: |
+  EXP-14 official, iteration 5 (no extra bac GUC): TPC-H micro SF 10 (Q1alt/Q6alt, author's BenchBase) on
+  version bac_2026_12_07_17_00, 2, 4 and 8 streams, 3 rounds per level (9 rounds, interleaved 2/4/8).
+  Same parameters as EXP-13: shared_buffers=2560MB, random_page_cost=1.1, enable_seqscan=off.
+  No bac_debug_trace, no --sampler, no statistics queries during rounds. Reference: EXP-13 execution #7.
+  To repeat in the next iterations, change only the version in the start.sh lines.
+  Plan: research/plans/EXP-14-BAC-CICLO-MICRO-SF10.md (section 8)
+
+actions:
+  # 2 streams, round 1
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp14_2fl_r1_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 4 streams, round 1
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp14_4fl_r1_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 8 streams, round 1
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp14_8fl_r1_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 2 streams, round 2
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp14_2fl_r2_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 4 streams, round 2
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp14_4fl_r2_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 8 streams, round 2
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp14_8fl_r2_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 2 streams, round 3
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp14_2fl_r3_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 4 streams, round 3
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp14_4fl_r3_bac_i5
+  - command: bash
+    params: scripts/stop.sh
+
+  # 8 streams, round 3
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_17_00 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp14_8fl_r3_bac_i5
+  - command: bash
+    params: scripts/stop.sh
