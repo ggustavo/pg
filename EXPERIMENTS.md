@@ -1,6 +1,6 @@
 # Buffer Management Research on PostgreSQL 19: Official Summary
 
-Updated on 2026-12-06. Read this file first.
+Updated on 2026-12-07. Read this file first.
 
 New experiments run through **benchlab** (`benchlab/README.md`): runbooks, executions and the comparison page on port 5050. Every experiment before 2026-12-06 was measured with the older scripts (`4_benchbase_test.sh`, `5_battery.sh`, `6_paired.sh` and ad hoc battery scripts, now in `Shared/legacy_experiments/_scripts/`). Their batteries live in `Shared/legacy_experiments/` (index: `Shared/legacy_experiments/index.md`) and are not imported into benchlab.
 
@@ -19,7 +19,7 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
-| Next step | EXP-09 done: port validated only on point-access workloads (2 of 5 by the criterion). EXP-10 done (D0–D3): the serial TPC-H divergence comes from the environment (parallel workers + Linux cache); in the same environment PBM19 repeats the original (unstable, +3.95 % × +6.5 % of pages). H0 and H2 rejected, H1 and H3 confirmed. Next: user's decision. Details in `research/analyses/01-baseline-clock-vs-pbm.md` §6 |
+| Next step | EXP-13 done (see below): benchlab reproduces EXP-11 and the thesis hit-ratio gain; the micro-benchmark is CPU-bound on this machine. Next: user's decision |
 
 ## Operating protocol
 - **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
@@ -41,6 +41,22 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Ideas for the new policy and paper notes | `Shared/research/ideas/` |
 | Queue and approved plans | `Shared/research/plans/` (`ORDEM.md`) |
 | Original PDFs | `biblioteca/artigos/` in the Researcher's folder |
+
+## benchlab experiments
+
+### EXP-13 (2026-12-06/07): Q1/Q6 scan micro-benchmark with CPU, PBM19 vs. CLOCK (TPC-H SF 10)
+Plan: `Shared/research/plans/EXP-13-MICRO-SF10-BENCHLAB-CPU.md`. Execution #7 (`exp13_micro_sf10`, 18 rounds ABBAAB, no anomaly). Same declared deviations as EXP-11. Paired values; details in `research/analyses/01-baseline-clock-vs-pbm.md` section 9.
+
+| Streams | Hit ratio CLOCK -> PBM | Δ hit (pp), CI95 | Δ volume read | Δ time | Δ PostgreSQL CPU |
+|---|---|---|---|---|---|
+| 2 | 23.2 -> 45.9 | +22.7 [+18.6; +26.9] | -29.6 % | +12.1 % | +38 s |
+| 4 | 31.5 -> 54.1 | +22.6 [+17.9; +27.3] | -33.0 % | +11.2 % | +69 s |
+| 8 | 28.6 -> 52.5 | +23.9 [+22.1; +25.6] | -33.4 % | +11.7 % | +143 s |
+
+- benchlab reproduces EXP-11 (within 1.8 pp) and the thesis hit-ratio criterion at all 3 levels.
+- PostgreSQL used 1.97-1.99 of its 2 cores in every round, with no disk wait: PBM is slower because it spends ~12 % more CPU. The hypothesis "split reads cause disk wait" is rejected. The pre-set CPU criterion is degenerate under CPU saturation.
+- About 1/4 of the extra CPU is kernel time that follows the number of read requests (estimate from vmstat); the rest was not separated.
+- Known benchlab bug: `bb.elapsed_s` and `bb.requests` are empty with the author's BenchBase; times come from its "Benchmark Runtime".
 
 ## Legacy experiments (before benchlab)
 

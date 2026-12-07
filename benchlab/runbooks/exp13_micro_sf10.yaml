@@ -1,0 +1,209 @@
+name: exp13_micro_sf10
+description: |
+  EXP-13 official: TPC-H micro SF 10 (Q1alt/Q6alt scans, thesis micro, author's BenchBase)
+  on benchlab, CLOCK (base) vs PBM (pbm_all_2026_12_02_15_08), ABBAAB at 2, 4 and 8 streams,
+  6 rounds per level (18 rounds). Parameters: shared_buffers=2560MB, random_page_cost=1.1,
+  enable_seqscan=off on both arms (EXP-11 deviations, this experiment only); PBM adds
+  pbm_evict_use_freq=off. No warm-up. Each round restores the package, starts the arm,
+  runs benchmark.sh --terminals N, saves the result and stops.
+  Plan: research/plans/EXP-13-MICRO-SF10-BENCHLAB-CPU.md
+
+actions:
+  # 2 streams, round 1 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp13_2fl_r1_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 2 streams, round 2 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp13_2fl_r2_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 2 streams, round 3 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp13_2fl_r3_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 2 streams, round 4 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp13_2fl_r4_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 2 streams, round 5 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp13_2fl_r5_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 2 streams, round 6 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp13_2fl_r6_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 4 streams, round 1 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp13_4fl_r1_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 4 streams, round 2 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp13_4fl_r2_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 4 streams, round 3 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp13_4fl_r3_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 4 streams, round 4 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp13_4fl_r4_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 4 streams, round 5 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp13_4fl_r5_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 4 streams, round 6 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp13_4fl_r6_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 8 streams, round 1 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp13_8fl_r1_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 8 streams, round 2 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp13_8fl_r2_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 8 streams, round 3 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp13_8fl_r3_pbm
+  - command: bash
+    params: scripts/stop.sh
+  # 8 streams, round 4 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp13_8fl_r4_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 8 streams, round 5 (A)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh base -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp13_8fl_r5_clock
+  - command: bash
+    params: scripts/stop.sh
+  # 8 streams, round 6 (B)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_all_2026_12_02_15_08 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 8
+  - command: bash
+    params: scripts/save.sh exp13_8fl_r6_pbm
+  - command: bash
+    params: scripts/stop.sh
