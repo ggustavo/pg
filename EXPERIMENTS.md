@@ -56,7 +56,7 @@ Plan: `Shared/research/plans/EXP-13-MICRO-SF10-BENCHLAB-CPU.md`. Execution #7 (`
 - benchlab reproduces EXP-11 (within 1.8 pp) and the thesis hit-ratio criterion at all 3 levels.
 - PostgreSQL used 1.97-1.99 of its 2 cores in every round, with no disk wait: PBM is slower because it spends ~12 % more CPU. The hypothesis "split reads cause disk wait" is rejected. The pre-set CPU criterion is degenerate under CPU saturation.
 - About 1/4 of the extra CPU is kernel time that follows the number of read requests (estimate from vmstat); the rest was not separated.
-- Known benchlab bug: `bb.elapsed_s` and `bb.requests` are empty with the author's BenchBase; times come from its "Benchmark Runtime".
+- benchlab did not read time and request count from the author's BenchBase; fixed on 2026-12-07 and execution #7 re-ingested.
 
 ## Legacy experiments (before benchlab)
 
