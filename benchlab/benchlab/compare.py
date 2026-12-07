@@ -33,6 +33,57 @@ def streams_of(con, key):
     return None
 
 
+def _pair(d, hits, reads):
+    d[0] += hits or 0
+    d[1] += reads or 0
+
+
+def statio_tables(round_dirs):
+    """Per-table and per-index buffer counts, summed over the saved pg_statio_stats.json of the rounds.
+
+    Only tables and indexes with accesses (hits + reads > 0) are returned. Read-only: nothing is collected.
+    """
+    agg = {}
+    for rdir in round_dirs:
+        path = os.path.join(rdir, "pg_statio_stats.json") if rdir else None
+        if not path or not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for t in data.get("pg_statio_user_tables", []):
+            e = agg.setdefault(t["relname"], {"heap": [0, 0], "idx": [0, 0], "toast": [0, 0], "tidx": [0, 0], "indexes": {}})
+            _pair(e["heap"], t.get("heap_blks_hit"), t.get("heap_blks_read"))
+            _pair(e["idx"], t.get("idx_blks_hit"), t.get("idx_blks_read"))
+            _pair(e["toast"], t.get("toast_blks_hit"), t.get("toast_blks_read"))
+            _pair(e["tidx"], t.get("tidx_blks_hit"), t.get("tidx_blks_read"))
+        for ix in data.get("pg_statio_user_indexes", []):
+            e = agg.setdefault(ix["relname"], {"heap": [0, 0], "idx": [0, 0], "toast": [0, 0], "tidx": [0, 0], "indexes": {}})
+            _pair(e["indexes"].setdefault(ix["indexrelname"], [0, 0]), ix.get("idx_blks_hit"), ix.get("idx_blks_read"))
+    out = []
+    for name in sorted(agg):
+        e = agg[name]
+        total_hits = sum(e[k][0] for k in ("heap", "idx", "toast", "tidx"))
+        total_reads = sum(e[k][1] for k in ("heap", "idx", "toast", "tidx"))
+        if total_hits + total_reads <= 0:
+            continue
+        idx_sum = e["idx"]
+        indexes = [{"name": n, "hits": h, "reads": r} for n, (h, r) in sorted(e["indexes"].items()) if h + r > 0]
+        out.append({"name": name, "total": total_hits + total_reads,
+                    "hit_pct": 100.0 * total_hits / (total_hits + total_reads),
+                    "heap": _row(e["heap"]), "idx": _row(idx_sum), "toast": _row(e["toast"]), "tidx": _row(e["tidx"]),
+                    "has_toast": e["toast"][0] + e["toast"][1] > 0, "has_tidx": e["tidx"][0] + e["tidx"][1] > 0,
+                    "indexes": [dict(ix, pct=_pct(ix["hits"], ix["reads"])) for ix in indexes]})
+    return out
+
+
+def _pct(h, r):
+    return 100.0 * h / (h + r) if h + r else None
+
+
+def _row(pair):
+    return {"hits": pair[0], "reads": pair[1], "pct": _pct(pair[0], pair[1])}
+
+
 def label(cond, streams=None):
     p = describe_params(cond.get("params") or {})
     fl = f" · {streams} streams" if streams else ""
@@ -104,9 +155,9 @@ def metric_doc(key, docs=None):
     return {"label": key, "group": "Other", "unit": "", "description": "No description yet."}
 
 
-def build(con, specs, ref=None):
+def build(con, specs, ref=None, lang="en"):
     """Comparison data: columns (with stats per metric) and settings rows."""
-    docs = catalog.metrics_doc()
+    docs = catalog.metrics_doc(lang)
     columns = []
     for spec in specs:
         rounds = _rounds_for(con, spec)
@@ -126,6 +177,7 @@ def build(con, specs, ref=None):
         for row in store.rows(con, f"SELECT name, value FROM round_settings WHERE round_id IN ({q})", *ids):
             settings.setdefault(row["name"], set()).add(row["value"])
         columns.append({"spec": spec, "missing": False, "label": label(cond, streams_of(con, rounds[0]["condition_key"] if "condition_key" in rounds[0].keys() else spec)), "cond": cond, "n": len(ids),
+                        "tables": statio_tables([r["dir"] for r in rounds]),
                         "rounds": [{"id": r["id"], "exec": r["execution_id"], "seq": r["seq"], "arm": r["arm_label"]}
                                    for r in rounds],
                         "scratch": any(r["scratch"] for r in rounds), "stats": stats,
@@ -152,7 +204,7 @@ def build(con, specs, ref=None):
                 c["delta"][k] = {"value": 100.0 * (st["mean"] - r["mean"]) / abs(r["mean"]), "unit": "%"}
 
     # Settings rows: the curated list plus every setting whose value differs between columns
-    sdocs = catalog.settings_doc()
+    sdocs = catalog.settings_doc(lang)
     names = [n for n in sdocs if any(n in c["settings"] for c in columns)]
     all_names = set()
     for c in columns:

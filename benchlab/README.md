@@ -112,7 +112,7 @@ Rounds with the same key are grouped automatically, even across executions.
 - **Values:** mean ± half-width of the 95% confidence interval (t distribution, `benchlab/stats_lib.py`), and Δ against the first column (or `--ref`), in % or in percentage points for ratios.
 - **Settings:** recorded per round. The listed ones and every setting that differs between columns are shown without averaging. "varies" means rounds inside one column disagree, which should not happen.
 
-The web page `/compare` shows the same table with a fixed first column. Click a metric or setting name for its explanation. Metric documentation is in `catalog/metrics.json` and setting documentation in `catalog/settings.json`.
+The web page `/compare` shows the same table with a fixed first column. Click a metric or setting name for its explanation. Metric documentation is in `catalog/metrics.json` and setting documentation in `catalog/settings.json`. The EN/PT switch at the top of the web pages changes only these descriptions (and the workload descriptions); the Portuguese texts are in `catalog/pt.json`, so add them there when you add an entry (a missing one is shown in English).
 
 ## Files
 

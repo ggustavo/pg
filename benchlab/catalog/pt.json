@@ -1,0 +1,357 @@
+{
+ "_comment": "Portuguese texts shown when the web page is switched to PT. A missing entry falls back to English.",
+ "metrics": {
+  "bb.throughput": {
+   "description": "Requisições concluídas por segundo na janela medida.",
+   "formula": "'Throughput (requests/second)' do BenchBase = requisições medidas / tempo decorrido.",
+   "interpretation": "Principal métrica de velocidade nas cargas por tempo (YCSB, TPC-C, Q1+Q6). No TPC-H serial é o número de consultas por segundo de uma passada.",
+   "limitations": "Mistura todos os tipos de transação; uma mudança na proporção (abortos, repetições) altera o valor sem nenhum efeito do buffer. Sensível a vizinhos barulhentos na VPS."
+  },
+  "bb.goodput": {
+   "description": "Requisições bem-sucedidas por segundo ('Goodput' do BenchBase).",
+   "formula": "Requisições bem-sucedidas / tempo decorrido.",
+   "interpretation": "Igual ao throughput quando nada aborta; a diferença mostra trabalho abortado ou repetido.",
+   "limitations": "Definição do próprio BenchBase; abortos em SERIALIZABLE são esperados no TPC-C."
+  },
+  "bb.requests": {
+   "description": "Requisições contadas na janela medida.",
+   "formula": "'Measured Requests' do BenchBase.",
+   "interpretation": "Denominador de todas as métricas por requisição.",
+   "limitations": "Não comparável entre cargas ou durações diferentes."
+  },
+  "bb.elapsed_s": {
+   "description": "Duração da janela medida.",
+   "formula": "'Elapsed Time (nanoseconds)' do BenchBase / 1e9.",
+   "interpretation": "Fixada por <time> nas cargas por tempo; no TPC-H serial é o tempo total de execução (ali, menor é melhor).",
+   "limitations": "Durações diferentes tornam os contadores acumulados incomparáveis; use os valores por requisição."
+  },
+  "bb.lat_avg_ms": {
+   "description": "Latência média das requisições.",
+   "formula": "'Average Latency (microseconds)' do BenchBase / 1000.",
+   "interpretation": "Menor é melhor; dominada pelos tipos de transação mais lentos.",
+   "limitations": "Poucas requisições muito lentas mudam bastante o valor."
+  },
+  "bb.lat_p50_ms": {
+   "description": "Latência mediana das requisições.",
+   "formula": "'Median Latency' do BenchBase / 1000.",
+   "interpretation": "A requisição típica.",
+   "limitations": "Esconde a cauda (os casos lentos)."
+  },
+  "bb.lat_p95_ms": {
+   "description": "Percentil 95 da latência das requisições.",
+   "formula": "'95th Percentile Latency' do BenchBase / 1000.",
+   "interpretation": "Latência de cauda; faltas no buffer que vão ao disco aparecem aqui primeiro.",
+   "limitations": "Imprecisa quando há poucas requisições (TPC-H serial: 22)."
+  },
+  "bb.lat_p99_ms": {
+   "description": "Percentil 99 da latência das requisições.",
+   "formula": "'99th Percentile Latency' do BenchBase / 1000.",
+   "interpretation": "Cauda extrema.",
+   "limitations": "Ruidosa; precisa de muitas requisições."
+  },
+  "bb.lat_max_ms": {
+   "description": "A requisição mais lenta.",
+   "formula": "'Maximum Latency' do BenchBase / 1000.",
+   "interpretation": "Casos fora da curva (checkpoints, esperas por trava).",
+   "limitations": "Um único valor; muito ruidoso."
+  },
+  "db.hit_pct": {
+   "description": "Fração dos pedidos de bloco do banco de benchmark encontrados em shared_buffers.",
+   "formula": "100 · blks_hit / (blks_hit + blks_read), pg_stat_database do banco de benchmark.",
+   "interpretation": "Efeito direto da política de substituição. As diferenças aparecem em pontos percentuais (pp).",
+   "limitations": "Conta pedidos, não páginas distintas. Com debug_io_direct=data uma falta é leitura real em disco; sem isso o cache do sistema operacional pode absorvê-la."
+  },
+  "io.rel.hit_pct": {
+   "description": "Acertos sobre acertos + operações de leitura em relações, todos os processos e contextos.",
+   "formula": "100 · Σhits / (Σhits + Σreads), pg_stat_io onde object = relation.",
+   "interpretation": "Visão do cluster inteiro, incluindo autovacuum e processos de fundo.",
+   "limitations": "reads são operações (uma operação pode ler vários blocos com io_combine_limit), então esta razão não é igual à razão por blocos."
+  },
+  "statio.hit_pct": {
+   "description": "Taxa de acerto nos blocos de tabela (heap) e de índice das tabelas de usuário.",
+   "formula": "100 · (heap_blks_hit + idx_blks_hit) / (acertos e leituras de heap + idx), pg_statio_user_tables.",
+   "interpretation": "Métrica usada na reprodução da tese (EXP-11/12).",
+   "limitations": "Ignora TOAST e catálogos do sistema."
+  },
+  "statio.heap_hit_pct": {
+   "description": "Taxa de acerto dos blocos de tabela (heap).",
+   "formula": "100 · heap_blks_hit / (heap_blks_hit + heap_blks_read).",
+   "interpretation": "Cargas com muitas varreduras mexem nesta.",
+   "limitations": "Só tabelas de usuário."
+  },
+  "statio.idx_hit_pct": {
+   "description": "Taxa de acerto dos blocos de índice.",
+   "formula": "100 · idx_blks_hit / (idx_blks_hit + idx_blks_read).",
+   "interpretation": "Cargas de busca pontual (YCSB, TPC-C) mexem nesta.",
+   "limitations": "Só índices de usuário."
+  },
+  "req.blocks_read": {
+   "description": "Blocos de relação de 8 kB lidos do armazenamento por requisição concluída.",
+   "formula": "Σ read_bytes / 8192 nas linhas de relação do pg_stat_io, dividido pelas requisições medidas.",
+   "interpretation": "Trabalho de disco causado pelas faltas, normalizado pelo trabalho feito. Principal métrica de eficiência de uma política de buffer.",
+   "limitations": "Inclui leituras do autovacuum e de outros processos durante a janela."
+  },
+  "req.reads": {
+   "description": "Operações de leitura de relação por requisição.",
+   "formula": "Σ reads (pg_stat_io, relation) / requisições.",
+   "interpretation": "Número de chamadas de E/S; compare com os blocos para ver quanto as leituras são combinadas.",
+   "limitations": "Uma operação pode cobrir vários blocos."
+  },
+  "req.writes_client": {
+   "description": "Buffers sujos escritos pelos próprios processos de cliente (contexto normal) por requisição.",
+   "formula": "Σ writes (pg_stat_io, client backend, relation, normal) / requisições.",
+   "interpretation": "O processo escreve quando remove uma página suja que o background writer não limpou: sinal de pressão de remoção.",
+   "limitations": "Operações, não blocos."
+  },
+  "req.writes_all": {
+   "description": "Operações de escrita de relação de todos os tipos de processo por requisição.",
+   "formula": "Σ writes (pg_stat_io, relation) / requisições.",
+   "interpretation": "Trabalho total de escrita (processos de cliente, bgwriter, checkpointer).",
+   "limitations": "Operações, não blocos."
+  },
+  "req.evictions": {
+   "description": "Buffers removidos para abrir espaço, por requisição.",
+   "formula": "Σ evictions (pg_stat_io, relation) / requisições.",
+   "interpretation": "Quantas vezes a política de substituição precisou escolher uma vítima.",
+   "limitations": "Reusos em ring buffer são contados à parte (reuses)."
+  },
+  "req.cpu_us": {
+   "description": "Tempo de CPU de todos os processos do postgres por requisição.",
+   "formula": "(utime+stime de cada processo postgres depois − antes, mais os filhos encerrados) / CLK_TCK · 1e6 / requisições.",
+   "interpretation": "Custo da contabilidade da política mais o trabalho das consultas.",
+   "limitations": "Inclui processos de fundo; espera de E/S não é CPU."
+  },
+  "cpu.pg_s": {
+   "description": "Segundos de CPU usados pelos processos postgres durante a execução do BenchBase.",
+   "formula": "Diferença de utime+stime em /proc/<pid>/stat (o postmaster inclui cutime/cstime dos processos encerrados).",
+   "interpretation": "CPU absoluta; veja req.cpu_us para o valor normalizado.",
+   "limitations": "O teto são dois núcleos (0,1)."
+  },
+  "cpu.pg_cores": {
+   "description": "Número médio de núcleos usados pelo postgres durante a execução.",
+   "formula": "cpu.pg_s / tempo de relógio da execução.",
+   "interpretation": "Perto de 2,0 significa que o PostgreSQL estava limitado pela CPU nos seus dois núcleos.",
+   "limitations": "Média da execução inteira."
+  },
+  "vm.us": {
+   "description": "CPU de usuário da VPS inteira, média das amostras de vmstat a cada 5 s.",
+   "formula": "Média do 'us' do vmstat (primeira amostra descartada).",
+   "interpretation": "Contexto: outras cargas na máquina.",
+   "limitations": "Os 4 núcleos juntos, incluindo BenchBase e agentes."
+  },
+  "vm.sy": {
+   "description": "CPU de sistema da VPS.",
+   "formula": "Média do 'sy' do vmstat.",
+   "interpretation": "Trabalho do kernel (E/S, escalonamento).",
+   "limitations": "Máquina inteira."
+  },
+  "vm.wa": {
+   "description": "CPU ociosa enquanto espera E/S.",
+   "formula": "Média do 'wa' do vmstat.",
+   "interpretation": "Valores altos: a execução está limitada pelo disco.",
+   "limitations": "Máquina inteira."
+  },
+  "vm.id": {
+   "description": "CPU ociosa da VPS.",
+   "formula": "Média do 'id' do vmstat.",
+   "interpretation": "Perto de 0: máquina saturada, resultados suspeitos.",
+   "limitations": "Máquina inteira."
+  },
+  "io.rel.reads": {
+   "description": "Operações de leitura em relações, todos os processos e contextos.",
+   "formula": "Σ reads, pg_stat_io onde object = relation.",
+   "interpretation": "Trabalho absoluto de leitura em disco.",
+   "limitations": "Depende da duração da execução; prefira os valores por requisição."
+  },
+  "io.rel.blocks_read": {
+   "description": "Blocos de 8 kB lidos para relações.",
+   "formula": "Σ read_bytes / 8192.",
+   "interpretation": "Volume absoluto lido.",
+   "limitations": "Depende da duração da execução."
+  },
+  "io.rel.hits": {
+   "description": "Acertos no buffer em relações.",
+   "formula": "Σ hits.",
+   "interpretation": "Pedidos atendidos por shared_buffers.",
+   "limitations": "Depende da duração da execução."
+  },
+  "io.rel.writes": {
+   "description": "Operações de escrita em relações.",
+   "formula": "Σ writes.",
+   "interpretation": "Trabalho absoluto de escrita.",
+   "limitations": "Depende da duração da execução."
+  },
+  "io.rel.evictions": {
+   "description": "Buffers removidos.",
+   "formula": "Σ evictions.",
+   "interpretation": "Escolhas de vítima feitas pela política.",
+   "limitations": "Depende da duração da execução."
+  },
+  "io.rel.reuses": {
+   "description": "Buffers reutilizados dentro de um anel (bulkread, bulkwrite, vacuum).",
+   "formula": "Σ reuses.",
+   "interpretation": "Varreduras grandes usam anéis em vez do pool principal.",
+   "limitations": "Só contextos de estratégia."
+  },
+  "io.*": {
+   "description": "Soma de uma coluna do pg_stat_io em um grupo de linhas: io.rel = objeto relation; io.client = client backend, relation, normal; io.bgwriter / io.checkpointer / io.ioworker / io.autovacuum = aquele tipo de processo, relation; io.ctx_<context> = linhas de relação daquele contexto; io.wal = objeto wal; io.temp = relação temporária.",
+   "formula": "Σ da coluna nas linhas selecionadas do pg_stat_io, contadores zerados no início da rodada.",
+   "interpretation": "Detalha quem fez a E/S e por quê.",
+   "limitations": "Os tempos (…_time) exigem track_io_timing=on e estão em milissegundos."
+  },
+  "db.*": {
+   "description": "Coluna do pg_stat_database do banco de benchmark, zerada no início da rodada.",
+   "formula": "Valor lido no fim da rodada.",
+   "interpretation": "Veja a documentação do PostgreSQL sobre pg_stat_database.",
+   "limitations": "Tempos em milissegundos."
+  },
+  "db.rollback_pct": {
+   "description": "Fração das transações que sofreram rollback.",
+   "formula": "100 · xact_rollback / (xact_commit + xact_rollback).",
+   "interpretation": "Alta no TPC-C com SERIALIZABLE; uma mudança aqui altera o throughput sem efeito do buffer.",
+   "limitations": "Inclui transações da própria ferramenta de teste."
+  },
+  "bgw.*": {
+   "description": "Coluna do pg_stat_bgwriter (buffers_clean, maxwritten_clean, buffers_alloc).",
+   "formula": "Valor no fim da rodada, zerado no início.",
+   "interpretation": "buffers_clean: páginas limpas antes da remoção; maxwritten_clean: ciclos interrompidos por bgwriter_lru_maxpages; buffers_alloc: alocações.",
+   "limitations": "Vale para o cluster inteiro."
+  },
+  "ckpt.*": {
+   "description": "Coluna do pg_stat_checkpointer.",
+   "formula": "Valor no fim da rodada, zerado no início.",
+   "interpretation": "Checkpoints e os buffers que eles escreveram.",
+   "limitations": "Tempos em milissegundos."
+  },
+  "wal.*": {
+   "description": "Coluna do pg_stat_wal.",
+   "formula": "Valor no fim da rodada, zerado no início.",
+   "interpretation": "Volume de WAL; imagens de página inteira (wal_fpi) crescem depois de checkpoints.",
+   "limitations": "Vale para o cluster inteiro."
+  },
+  "statio.*": {
+   "description": "Soma, nas tabelas de usuário, de uma coluna do pg_statio_user_tables.",
+   "formula": "Σ da coluna, zerada no início da rodada.",
+   "interpretation": "Pedidos de bloco divididos em acertos e leituras, para heap e índices.",
+   "limitations": "Só tabelas de usuário."
+  },
+  "pbm.invariants": {
+   "description": "Resultado de pbm_check_invariants() no fim da rodada.",
+   "formula": "Lido uma vez antes de o servidor parar.",
+   "interpretation": "Deve ser 0. Qualquer outro valor é um bug no porte do PBM.",
+   "limitations": "Só com pbm_enabled = on."
+  },
+  "pbm.*": {
+   "description": "Contador de pbm_stats() lido no fim da rodada.",
+   "formula": "Valor do contador do próprio PBM.",
+   "interpretation": "Atividade interna do PBM (varreduras registradas, remoções por estimativa, tamanho dos mapas).",
+   "limitations": "Só com pbm_enabled = on; não é zerado por pg_stat_reset."
+  }
+ },
+ "settings": {
+  "shared_buffers": {
+   "description": "Tamanho do buffer pool do PostgreSQL, a memória que a política de substituição gerencia. É o principal ajuste de capacidade destes experimentos."
+  },
+  "debug_io_direct": {
+   "description": "Com 'data', os arquivos de tabela e índice não passam pelo cache do sistema operacional (O_DIRECT), então uma falta no buffer é uma leitura real em disco."
+  },
+  "io_method": {
+   "description": "Como o PostgreSQL faz E/S assíncrona (processos worker, io_uring ou sync)."
+  },
+  "io_combine_limit": {
+   "description": "Maior número de blocos adjacentes combinados em uma única operação de leitura ou escrita."
+  },
+  "effective_io_concurrency": {
+   "description": "Número de pedidos de E/S simultâneos que o servidor tenta manter em andamento (prefetch)."
+  },
+  "work_mem": {
+   "description": "Memória por operação de ordenação/hash antes de usar arquivos temporários."
+  },
+  "max_parallel_workers_per_gather": {
+   "description": "Workers paralelos que uma consulta pode usar; varreduras paralelas mudam o padrão de acesso ao buffer."
+  },
+  "random_page_cost": {
+   "description": "Custo que o planejador atribui à leitura aleatória de uma página; muda os planos (índice ou varredura sequencial)."
+  },
+  "enable_seqscan": {
+   "description": "Chave do planejador para varreduras sequenciais (off força planos por índice/bitmap)."
+  },
+  "synchronize_seqscans": {
+   "description": "Permite que varreduras sequenciais simultâneas da mesma tabela compartilhem a posição."
+  },
+  "bgwriter_lru_maxpages": {
+   "description": "Máximo de páginas sujas que o background writer limpa por ciclo."
+  },
+  "bgwriter_delay": {
+   "description": "Pausa entre os ciclos do background writer."
+  },
+  "checkpoint_timeout": {
+   "description": "Tempo máximo entre checkpoints automáticos."
+  },
+  "max_wal_size": {
+   "description": "Volume de WAL que dispara um checkpoint."
+  },
+  "track_io_timing": {
+   "description": "Coleta os tempos de E/S (necessário para as colunas *_time)."
+  },
+  "shared_preload_libraries": {
+   "description": "Bibliotecas carregadas na inicialização (ex.: pg_stat_statements)."
+  },
+  "pbm_enabled": {
+   "description": "Usa o gerenciador de buffer preditivo (por amostragem) para escolher as vítimas. Desligado, comporta-se como o CLOCK da base. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_empty_stack": {
+   "description": "Com o PBM ligado, pega buffers vazios de uma pilha antes de amostrar (a free list do original). (descrição da GUC no porte do PBM)"
+  },
+  "pbm_evict_use_freq": {
+   "description": "Usa estatísticas de frequência de acesso por buffer na remoção do PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_evict_num_samples": {
+   "description": "Define o número de amostras na remoção de buffers do PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_evict_num_victims": {
+   "description": "Define o número de vítimas escolhidas por rodada de remoção do PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_evict_use_idx_scan": {
+   "description": "Usa estatísticas de varredura por índice na remoção do PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_evict_whole_block_group": {
+   "description": "Remove um grupo de blocos inteiro de uma vez no PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_lru_if_not_requested": {
+   "description": "Desempata, pelo último acesso, as amostras do PBM que nenhuma varredura pediu. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_idx_scan_num_counts": {
+   "description": "Número de faixas (buckets) das contagens de acesso por varredura de índice no PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_bg_naest_max_age": {
+   "description": "Idade máxima (em segundos) da estimativa de próximo acesso em cache de um grupo de blocos do PBM. (descrição da GUC no porte do PBM)"
+  },
+  "pbm_fix_trailing_units": {
+   "description": "Compara as estimativas de varreduras atrasadas em tempo relativo (corrige o erro de unidade do original). (descrição da GUC no porte do PBM)"
+  }
+ },
+ "workloads": {
+  "ycsb_b": {
+   "description": "YCSB-B: 95% ReadRecord / 5% UpdateRecord, zipf 0,99, SF 1000, 4 terminais, 300 s"
+  },
+  "ycsb_a": {
+   "description": "YCSB-A: 50% ReadRecord / 50% UpdateRecord, zipf 0,99, SF 1000, 4 terminais, 300 s"
+  },
+  "tpcc": {
+   "description": "TPC-C: 10 armazéns, 4 terminais, 300 s, mistura padrão 45/43/4/4/4"
+  },
+  "tpch": {
+   "description": "TPC-H serial: SF 1, 1 terminal, as 22 consultas uma vez cada (sem limite de tempo)"
+  },
+  "tpch_q1q6": {
+   "description": "Varreduras Q1+Q6 do TPC-H: SF 1, 8 terminais, 600 s, 50/50"
+  },
+  "tpch_micro": {
+   "description": "TPC-H micro (tese): SF 10, fluxos de varredura Q1alt/Q6alt, BenchBase do autor; definir os terminais (fluxos) em cada runbook"
+  },
+  "tpch_mixed": {
+   "description": "TPC-H misto (tese): SF 10, Q1-Q16 por fluxo, BenchBase do autor; definir os terminais (fluxos) em cada runbook"
+  }
+ }
+}

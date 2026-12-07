@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge %}
+{% from "_macros.html" import badge, per_table %}
 {% block title %}Compare{% endblock %}
 {% block mainclass %}wide{% endblock %}
 {% block body %}
@@ -100,6 +100,16 @@
   </table>
   </div>
   <p class="muted small">Δ is relative to the reference column (pp for percentages). Green/red follow the metric's "better" direction; check that the intervals do not overlap before calling a difference real.</p>
+  {% if data %}
+  <h2>Per table</h2>
+  {% for col in data.columns if not col.missing %}
+  <details>
+    <summary>Per table · {{ col.label }} · n={{ col.n }} · {{ col.spec }}</summary>
+    <p class="muted small">How the rounds were aggregated: the {{ col.n }} valid rounds of this condition are pooled. Blocks are summed per table and per index over the rounds, and hit % = Σ hits / (Σ hits + Σ reads). Only tables and indexes with accesses are shown.</p>
+    {{ per_table(col.tables) }}
+  </details>
+  {% endfor %}
+  {% endif %}
   <script id="docs" type="application/json">{{ data.docs | tojson }}</script>
   <script id="sdocs" type="application/json">{{ data.settings_docs | tojson }}</script>
 {% endif %}

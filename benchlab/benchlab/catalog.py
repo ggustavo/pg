@@ -34,16 +34,26 @@ def scripts():
     return out
 
 
-def workloads():
-    return {k: v for k, v in _load("workloads.json").items() if not k.startswith("_")}
+def _doc(name, section, lang):
+    """Entries of a catalog file; lang="pt" replaces their texts with the ones in pt.json."""
+    out = {k: v for k, v in _load(name).items() if not k.startswith("_")}
+    if lang == "pt":
+        for k, texts in _load("pt.json")[section].items():
+            if k in out:
+                out[k] = {**out[k], **texts}
+    return out
 
 
-def metrics_doc():
-    return {k: v for k, v in _load("metrics.json").items() if not k.startswith("_")}
+def workloads(lang="en"):
+    return _doc("workloads.json", "workloads", lang)
 
 
-def settings_doc():
-    return {k: v for k, v in _load("settings.json").items() if not k.startswith("_")}
+def metrics_doc(lang="en"):
+    return _doc("metrics.json", "metrics", lang)
+
+
+def settings_doc(lang="en"):
+    return _doc("settings.json", "settings", lang)
 
 
 def versions():

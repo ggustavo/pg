@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge %}
+{% from "_macros.html" import badge, per_table %}
 {% block title %}#{{ ex.id }} {{ ex.runbook }}{% endblock %}
 {% block body %}
 <div class="row">
@@ -48,6 +48,9 @@
       <td>{% if r.condition_key %}<a href="/compare?c={{ r.condition_key }}@{{ ex.id }}">{{ r.condition_key }}</a>{% else %}—{% endif %}</td>
     </tr>
     {% if r.invalid %}<tr class="invalid"><td></td><td colspan="9" class="msg">invalid: {{ r.invalid_reason }}</td></tr>{% endif %}
+    <tr><td></td><td colspan="9">
+      <details><summary>Per table</summary>{{ per_table(x.tables) }}</details>
+    </td></tr>
   {% endfor %}
   </tbody>
 </table>

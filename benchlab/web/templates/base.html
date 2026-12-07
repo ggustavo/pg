@@ -19,6 +19,10 @@
   </nav>
   <span class="spacer"></span>
   <span class="hint">read-only · refresh to update</span>
+  <span class="langs" title="Language of the metric and setting descriptions">
+    {% set here = request.full_path.rstrip('?') %}
+    {% for code in ('en', 'pt') %}<a href="{{ url_for('set_lang', code=code, next=here) }}" class="{{ 'on' if lang() == code }}">{{ code | upper }}</a>{% endfor %}
+  </span>
   <a class="logout" href="/logout">Log out</a>
 </header>
 <main class="{% block mainclass %}{% endblock %}">

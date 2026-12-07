@@ -26,3 +26,22 @@
   </tbody>
 </table>
 {%- endmacro %}
+
+{% macro per_table(tables) -%}
+{% if not tables %}<p class="muted small">No table or index was accessed.</p>{% endif %}
+{% for t in tables %}
+<details class="ptable">
+  <summary><b>{{ t.name }}</b> · hit {{ t.hit_pct | num(2) }} % · {{ t.total }} blocks</summary>
+  <table class="list small">
+    <thead><tr><th>part</th><th class="num">hits (memory)</th><th class="num">reads (disk)</th><th class="num">hit %</th></tr></thead>
+    <tbody>
+      <tr><td>heap</td><td class="num">{{ t.heap.hits }}</td><td class="num">{{ t.heap.reads }}</td><td class="num">{{ t.heap.pct | num(2) }}</td></tr>
+      <tr><td>indexes (sum)</td><td class="num">{{ t.idx.hits }}</td><td class="num">{{ t.idx.reads }}</td><td class="num">{{ t.idx.pct | num(2) }}</td></tr>
+      {% if t.has_toast %}<tr><td>toast</td><td class="num">{{ t.toast.hits }}</td><td class="num">{{ t.toast.reads }}</td><td class="num">{{ t.toast.pct | num(2) }}</td></tr>{% endif %}
+      {% if t.has_tidx %}<tr><td>toast index</td><td class="num">{{ t.tidx.hits }}</td><td class="num">{{ t.tidx.reads }}</td><td class="num">{{ t.tidx.pct | num(2) }}</td></tr>{% endif %}
+      {% for ix in t.indexes %}<tr><td>index {{ ix.name }}</td><td class="num">{{ ix.hits }}</td><td class="num">{{ ix.reads }}</td><td class="num">{{ ix.pct | num(2) }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endfor %}
+{%- endmacro %}

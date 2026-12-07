@@ -88,6 +88,23 @@ def logout():
     return redirect(url_for("login"))
 
 
+# ------------------------------------------------------------------ language
+# Only the catalog descriptions are translated; the rest of the pages stays in English.
+
+def lang():
+    return "pt" if request.cookies.get("lang") == "pt" else "en"
+
+
+@app.route("/lang/<code>")
+def set_lang(code):
+    nxt = request.args.get("next") or "/"
+    if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
+        nxt = "/"
+    resp = redirect(nxt)
+    resp.set_cookie("lang", "pt" if code == "pt" else "en", max_age=365 * 24 * 3600, httponly=True, samesite="Lax")
+    return resp
+
+
 # ------------------------------------------------------------------ helpers
 
 def db():
@@ -155,7 +172,7 @@ COLLAPSED = {"pg_stat_io detail", "Database (pg_stat_database)", "Checkpointer",
              "Table I/O (pg_statio)", "Machine (vmstat)", "Other"}
 
 app.jinja_env.globals.update(duration=duration, url_with=url_with, url_without_col=url_without_col,
-                             delta_class=delta_class, collapsed_groups=COLLAPSED)
+                             delta_class=delta_class, collapsed_groups=COLLAPSED, lang=lang)
 
 
 # ------------------------------------------------------------------ pages
@@ -191,7 +208,8 @@ def execution(eid):
         m = {row["key"]: row["value"] for row in store.rows(
             con, "SELECT key, value FROM round_metrics WHERE round_id=? AND key IN"
                  " ('bb.throughput','bb.lat_p95_ms','db.hit_pct','req.blocks_read','req.cpu_us')", r["id"])}
-        results.append({"r": r, "params": json.loads(r["params"]), "m": m})
+        results.append({"r": r, "params": json.loads(r["params"]), "m": m,
+                        "tables": compare.statio_tables([r["dir"]])})
     return render_template("execution.html", s=exec_summary(con, ex), ex=ex, steps=steps, results=results,
                            describe=compare.describe_params, page="executions")
 
@@ -254,7 +272,7 @@ def compare_page():
     conds = compare.conditions(con, include_scratch=show_scratch, workload=wl)
     specs = [s for s in request.args.getlist("c") if s]
     ref = request.args.get("ref") or (specs[0] if specs else None)
-    data = compare.build(con, specs, ref=ref) if specs else None
+    data = compare.build(con, specs, ref=ref, lang=lang()) if specs else None
     workloads = sorted({c["workload"] for c in compare.conditions(con, include_scratch=True)})
     groups = []
     if data:
@@ -270,8 +288,8 @@ def compare_page():
 
 @app.route("/catalog")
 def catalog_page():
-    return render_template("catalog.html", scripts=catalog.scripts(), workloads=catalog.workloads(),
-                           metrics=catalog.metrics_doc(), settings=catalog.settings_doc(), page="catalog")
+    return render_template("catalog.html", scripts=catalog.scripts(), workloads=catalog.workloads(lang()),
+                           metrics=catalog.metrics_doc(lang()), settings=catalog.settings_doc(lang()), page="catalog")
 
 
 @app.route("/versions")
