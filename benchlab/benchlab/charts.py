@@ -14,7 +14,7 @@ import os
 BIN = 5  # seconds per timeline / vmstat sample
 WINDOW = 60  # seconds averaged in each TPC-H throughput point
 PANELS = [  # key, title, y axis title
-    ("req_s", "Throughput", "requests / s"),
+    ("req_s", "Throughput", "transactions / s (TPS)"),
     ("cores", "PostgreSQL CPU", "cores busy"),
     ("machine_cpu", "Machine CPU", "CPU % (us+sy)"),
 ]

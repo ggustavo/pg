@@ -1,12 +1,12 @@
 {
   "_comment": "Metric documentation. Order here is the row order in the comparison table. kind: benchbase (from BenchBase's summary), cumulative (counter reset at round start, read at the end), derived (computed from others), sampled (average of periodic samples), final (value read once at the end). better: higher | lower | none. Keys ending in * document a whole family.",
 
-  "bb.throughput": {"label": "Throughput", "group": "BenchBase", "unit": "req/s", "kind": "benchbase", "better": "higher",
+  "bb.throughput": {"label": "Throughput", "group": "BenchBase", "unit": "tx/s", "kind": "benchbase", "better": "higher",
     "description": "Requests completed per second over the measured window.",
     "formula": "BenchBase 'Throughput (requests/second)' = measured requests / elapsed time.",
     "interpretation": "Main speed metric for time-bound workloads (YCSB, TPC-C, Q1+Q6). For TPC-H serial it is queries per second of one pass.",
     "limitations": "Mixes all transaction types; a change in the mix (aborts, retries) changes it without any buffer effect. Sensitive to noisy neighbours on the VPS."},
-  "bb.goodput": {"label": "Goodput", "group": "BenchBase", "unit": "req/s", "kind": "benchbase", "better": "higher",
+  "bb.goodput": {"label": "Goodput", "group": "BenchBase", "unit": "tx/s", "kind": "benchbase", "better": "higher",
     "description": "Successful requests per second (BenchBase 'Goodput').",
     "formula": "Successful requests / elapsed time.",
     "interpretation": "Equal to throughput when nothing aborts; the gap shows aborted or retried work.",
