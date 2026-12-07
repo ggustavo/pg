@@ -1,0 +1,22 @@
+name: exp14_bac_check_trace
+description: |
+  EXP-14 check (scratch, not official). Version bac_2026_12_07_07_27 with bac_debug_trace=on:
+  SHOW of the BAC settings, Q1alt/Q6alt plans against plan_ref.txt (must be identical),
+  then one 2-stream tpch_micro round. Covers the part of plan section 8 not already in run #15.
+scratch: true
+
+actions:
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh bac_2026_12_07_07_27 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c bac_debug_trace=on
+  - command: bash
+    params: scripts/sql.sh "SELECT name, setting FROM pg_settings WHERE name IN ('shared_buffers','random_page_cost','enable_seqscan') OR name LIKE 'bac%' ORDER BY name"
+  - command: bash
+    params: scripts/explain.sh sql/exp13 /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/exp13_check/plan_ref.txt
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 2
+  - command: bash
+    params: scripts/save.sh exp14_check_trace_2fl
+  - command: bash
+    params: scripts/stop.sh
