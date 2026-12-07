@@ -142,7 +142,7 @@ table.cmp td.chart svg { display: block; margin: 0 auto; }
 .table-zone { overflow: auto; }
 .table-zone .scroller { flex: none; max-height: calc(100vh - 49px - 56px); }
 table.cmp .sticky-col { min-width: 180px; max-width: 220px; width: 200px; white-space: normal; overflow-wrap: anywhere; }
-table.cmp thead th.colhead { min-width: 452px; max-width: 480px; }
+table.cmp thead th.colhead { min-width: 362px; max-width: 384px; }
 dialog.rounds-dlg { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 14px 20px; }
 dialog.rounds-dlg::backdrop { background: rgba(0,0,0,.35); }
 dialog.rounds-dlg h2 { margin-top: 0; }

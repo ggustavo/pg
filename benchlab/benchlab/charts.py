@@ -1,7 +1,7 @@
 """Time series of one or more rounds, read only from their saved files (nothing is collected here).
 
-- queries done: TPC-H-like workloads (raw.csv), cumulative completed queries over time.
-- requests/s: other workloads (samples.csv).
+- throughput: requests/s. TPC-H-like workloads (raw.csv) have long queries, so each point is the number of
+  queries finished in the previous WINDOW seconds divided by WINDOW. Other workloads use samples.csv.
 - PostgreSQL cores busy: from timeline.jsonl (opt-in --sampler runs only; /proc only, no database query).
 - machine CPU %: from vmstat.log (whole machine, not PostgreSQL only).
 """
@@ -12,8 +12,8 @@ import math
 import os
 
 BIN = 5  # seconds per timeline / vmstat sample
+WINDOW = 60  # seconds averaged in each TPC-H throughput point
 PANELS = [  # key, title, y axis title
-    ("done", "Queries done", "queries (total)"),
     ("req_s", "Throughput", "requests / s"),
     ("cores", "PostgreSQL CPU", "cores busy"),
     ("machine_cpu", "Machine CPU", "CPU % (us+sy)"),
@@ -94,7 +94,8 @@ def series_for(round_dir, workload):
     raw = _raw_finish_times(round_dir) if workload.startswith("tpch") else None
     if raw:
         _, ends = raw
-        s["done"] = [(0, 0)] + [(e, n) for n, e in enumerate(ends, 1)]
+        s["req_s"] = [(t, sum(t - WINDOW < e <= t for e in ends) / WINDOW)
+                      for t in range(WINDOW, int(ends[-1]) + 1, BIN)]
     else:
         samples = _samples(round_dir)
         if samples:
@@ -116,9 +117,9 @@ def series_for(round_dir, workload):
 COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"]
 
 
-def _ticks(top):
-    """Round tick values from 0 up to at least top (about 5 steps)."""
-    raw = top / 5
+def _ticks(top, steps):
+    """Round tick values from 0 up to at least top (at most `steps` intervals)."""
+    raw = top / steps
     mag = 10 ** math.floor(math.log10(raw))
     step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
     return [step * i for i in range(math.ceil(top / step - 1e-9) + 1)]
@@ -128,16 +129,16 @@ def scale_of(lines):
     """Shared (x_ticks, y_ticks) over lines = [(round_id, label, pts, color)]: every column of one row uses the same axes."""
     xs = [x for _, _, pts, _ in lines for x, _ in pts]
     ys = [y for _, _, pts, _ in lines for _, y in pts]
-    return _ticks(max(xs, default=0) or 1), _ticks(max(ys, default=0) or 1)
+    return _ticks(max(xs, default=0) or 1, 8), _ticks(max(ys, default=0) or 1, 10)
 
 
-def svg_panel(lines, unit, scale, width=440, height=260):
+def svg_panel(lines, unit, scale, width=352, height=280):
     """Inline SVG on a white background, one polyline per round. lines: [(round_id, label, [(x, y)...], color)].
     Every polyline has data-round=<id>, so the page can hide it. No external files."""
     if not lines:
         return ""
     xt, yt = scale
-    left, right, top, bottom = 58, 16, 12, 44
+    left, right, top, bottom = 52, 14, 12, 44
     w, h = width - left - right, height - top - bottom
 
     def X(x):
@@ -146,7 +147,7 @@ def svg_panel(lines, unit, scale, width=440, height=260):
     def Y(y):
         return top + h * (1 - y / yt[-1])
 
-    parts = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg" role="img" font-size="12" fill="#222">',
+    parts = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg" role="img" font-size="11" fill="#222">',
              f'<rect width="{width}" height="{height}" fill="#fff"/>']
     for v in yt:
         parts.append(f'<line x1="{left}" y1="{Y(v):.1f}" x2="{left + w}" y2="{Y(v):.1f}" stroke="#e4e4e4"/>')
