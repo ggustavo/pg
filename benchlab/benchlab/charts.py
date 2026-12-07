@@ -1,23 +1,22 @@
 """Time series of one or more rounds, read only from their saved files (nothing is collected here).
 
-- throughput: TPC-H-like workloads (raw.csv): cumulative completed requests over time;
-  other workloads (samples.csv): requests per second.
-- requests/s (TPC-H): completions per 5 s bin, from raw.csv.
+- queries done: TPC-H-like workloads (raw.csv), cumulative completed queries over time.
+- requests/s: other workloads (samples.csv).
 - PostgreSQL cores busy: from timeline.jsonl (opt-in --sampler runs only; /proc only, no database query).
-- machine CPU %: from vmstat.log of older rounds (whole machine, not PostgreSQL only).
+- machine CPU %: from vmstat.log (whole machine, not PostgreSQL only).
 """
 import csv
 import glob
 import json
+import math
 import os
-from datetime import datetime
 
-BIN = 5  # seconds per bin for requests/s and the timeline
-PANELS = [
-    ("throughput", "Throughput", "requests done (cumulative or per s)"),
-    ("req_s", "Requests per second", "requests / s"),
-    ("cores", "PostgreSQL CPU", "cores busy (only --sampler rounds)"),
-    ("machine_cpu", "Machine CPU", "% us+sy (whole machine, vmstat)"),
+BIN = 5  # seconds per timeline / vmstat sample
+PANELS = [  # key, title, y axis title
+    ("done", "Queries done", "queries (total)"),
+    ("req_s", "Throughput", "requests / s"),
+    ("cores", "PostgreSQL CPU", "cores busy"),
+    ("machine_cpu", "Machine CPU", "CPU % (us+sy)"),
 ]
 
 
@@ -86,37 +85,23 @@ def _vmstat(round_dir):
                     out.append(float(parts[idx["us"]]) + float(parts[idx["sy"]]))
                 except (ValueError, IndexError):
                     pass
-    return out or None
+    return out[1:] or None  # the first vmstat line is the average since boot
 
 
 def series_for(round_dir, workload):
     """Returns {panel_key: [(t_seconds, value), ...]} for one round; missing panels are left out."""
     s = {}
-    raw = _raw_finish_times(round_dir)
-    if raw and workload.startswith("tpch"):
+    raw = _raw_finish_times(round_dir) if workload.startswith("tpch") else None
+    if raw:
         _, ends = raw
-        total = len(ends)
-        end_t = ends[-1] if ends else 0
-        pts = []
-        t = 0
-        while t <= end_t + BIN:
-            done = sum(1 for e in ends if e <= t)
-            pts.append((t, done))
-            t += BIN
-        s["throughput"] = pts
-        counts = {}
-        for e in ends:
-            counts[int(e // BIN) * BIN] = counts.get(int(e // BIN) * BIN, 0) + 1
-        s["req_s"] = [(t, counts.get(t, 0) / BIN) for t in range(0, int(end_t) + BIN, BIN)]
-        s["_total"] = total
+        s["done"] = [(0, 0)] + [(e, n) for n, e in enumerate(ends, 1)]
     else:
         samples = _samples(round_dir)
         if samples:
-            s["throughput"] = [(t, v) for t, v in samples]
-            s["req_s"] = [(t, v) for t, v in samples]
+            s["req_s"] = samples
     vm = _vmstat(round_dir)
     if vm:
-        s["machine_cpu"] = [(i * BIN, v) for i, v in enumerate(vm)]
+        s["machine_cpu"] = [(i * BIN, v) for i, v in enumerate(vm, 1)]
     tl = _timeline(round_dir)
     if tl:
         cores = []
@@ -128,57 +113,52 @@ def series_for(round_dir, workload):
     return s
 
 
-def _iso(ts):
-    return datetime.utcfromtimestamp(ts).isoformat()
-
-
 COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"]
 
 
+def _ticks(top):
+    """Round tick values from 0 up to at least top (about 5 steps)."""
+    raw = top / 5
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    return [step * i for i in range(math.ceil(top / step - 1e-9) + 1)]
+
+
 def scale_of(lines):
-    """Shared (x_max, y_max) over lines = [(round_id, label, pts, color)]: every column of one row uses the same axes."""
-    xs = [x for _, _, pts, _ in lines for x, y in pts if y is not None]
-    ys = [y for _, _, pts, _ in lines for x, y in pts if y is not None]
-    return (max(xs) if xs else 1.0) or 1.0, (max(ys) if ys else 1.0) or 1.0
+    """Shared (x_ticks, y_ticks) over lines = [(round_id, label, pts, color)]: every column of one row uses the same axes."""
+    xs = [x for _, _, pts, _ in lines for x, _ in pts]
+    ys = [y for _, _, pts, _ in lines for _, y in pts]
+    return _ticks(max(xs, default=0) or 1), _ticks(max(ys, default=0) or 1)
 
 
-def svg_panel(lines, unit, scale, width=360, height=190):
-    """Inline SVG, one polyline per round. lines: [(round_id, label, [(x, y)...], color)].
-    Every polyline has data-round=<id>, so the page can hide it. No scripts, no external files."""
+def svg_panel(lines, unit, scale, width=440, height=260):
+    """Inline SVG on a white background, one polyline per round. lines: [(round_id, label, [(x, y)...], color)].
+    Every polyline has data-round=<id>, so the page can hide it. No external files."""
     if not lines:
         return ""
-    x_max, y_max = scale
-    left, right, top, bottom = 52, 8, 16, 30
+    xt, yt = scale
+    left, right, top, bottom = 58, 16, 12, 44
     w, h = width - left - right, height - top - bottom
 
     def X(x):
-        return left + w * x / x_max
+        return left + w * x / xt[-1]
 
     def Y(y):
-        return top + h * (1 - y / y_max)
+        return top + h * (1 - y / yt[-1])
 
-    parts = [f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" role="img">',
-             f'<line x1="{left}" y1="{top + h}" x2="{left + w}" y2="{top + h}" stroke="#888"/>',
-             f'<line x1="{left}" y1="{top}" x2="{left}" y2="{top + h}" stroke="#888"/>']
-    for frac in (0, 0.5, 1):
-        yy = top + h * (1 - frac)
-        parts.append(f'<line x1="{left - 3}" y1="{yy}" x2="{left}" y2="{yy}" stroke="#888"/>')
-        parts.append(f'<text x="{left - 5}" y="{yy + 4}" text-anchor="end" font-size="10">{y_max * frac:.4g}</text>')
-    for k in range(0, 5):
-        xv = x_max * k / 4
-        parts.append(f'<text x="{X(xv):.1f}" y="{top + h + 13}" text-anchor="middle" font-size="10">{xv:.0f}</text>')
-    parts.append(f'<text x="{left + w}" y="{top + h + 26}" text-anchor="end" font-size="10" fill="#555">time (s)</text>')
-    parts.append(f'<text x="{left}" y="10" font-size="10" fill="#555">{unit}</text>')
+    parts = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg" role="img" font-size="12" fill="#222">',
+             f'<rect width="{width}" height="{height}" fill="#fff"/>']
+    for v in yt:
+        parts.append(f'<line x1="{left}" y1="{Y(v):.1f}" x2="{left + w}" y2="{Y(v):.1f}" stroke="#e4e4e4"/>')
+        parts.append(f'<text x="{left - 6}" y="{Y(v) + 4:.1f}" text-anchor="end">{v:g}</text>')
+    for v in xt:
+        parts.append(f'<line x1="{X(v):.1f}" y1="{top}" x2="{X(v):.1f}" y2="{top + h}" stroke="#e4e4e4"/>')
+        parts.append(f'<text x="{X(v):.1f}" y="{top + h + 16}" text-anchor="middle">{v:g}</text>')
+    parts.append(f'<path d="M{left} {top}V{top + h}H{left + w}" fill="none" stroke="#444"/>')
+    parts.append(f'<text x="{left + w / 2}" y="{height - 8}" text-anchor="middle">time (s)</text>')
+    parts.append(f'<text transform="translate(14 {top + h / 2}) rotate(-90)" text-anchor="middle">{unit}</text>')
     for rid, label, pts, color in lines:
-        run = []
-        for x, y in pts:
-            if y is None:
-                if len(run) > 1:
-                    parts.append(f'<polyline class="ln" data-round="{rid}" fill="none" stroke="{color}" stroke-width="1.6" points="{" ".join(run)}"><title>{label}</title></polyline>')
-                run = []
-                continue
-            run.append(f"{X(x):.1f},{Y(y):.1f}")
-        if len(run) > 1:
-            parts.append(f'<polyline class="ln" data-round="{rid}" fill="none" stroke="{color}" stroke-width="1.6" points="{" ".join(run)}"><title>{label}</title></polyline>')
+        points = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in pts)
+        parts.append(f'<polyline data-round="{rid}" fill="none" stroke="{color}" stroke-width="1.8" points="{points}"><title>{label}</title></polyline>')
     parts.append("</svg>")
     return "".join(parts)

@@ -156,27 +156,22 @@ def metric_doc(key, docs=None):
 
 
 def _chart_rows(columns):
-    """Charts for /compare: one row per panel, one cell per column. Every row uses one shared scale
-    (max over all columns), so the cells compare directly. Colours are fixed per round."""
-    color_of, legend = {}, []
+    """Charts for /compare: one row per panel with data, one cell per column. Every row uses one shared
+    scale (max over all columns). Colours follow the position of the round inside its column."""
     for c in columns:
-        for rid, label, _ in c.get("round_series", []):
-            if rid not in color_of:
-                color_of[rid] = charts.COLORS[len(color_of) % len(charts.COLORS)]
-                legend.append({"id": rid, "label": label, "color": color_of[rid]})
+        c["chart_rounds"] = [{"id": rid, "label": label, "color": charts.COLORS[i % len(charts.COLORS)]}
+                             for i, (rid, label, _) in enumerate(c.get("round_series", []))]
     rows = []
     for key, title, unit in charts.PANELS:
-        lines_by_col = []
-        for c in columns:
-            lines = [(rid, label, ser[key], color_of[rid]) for rid, label, ser in c.get("round_series", []) if ser.get(key)]
-            lines_by_col.append((c, lines))
-        all_lines = [ln for _, lines in lines_by_col for ln in lines]
-        scale = charts.scale_of(all_lines) if all_lines else None
-        cells = []
-        for c, lines in lines_by_col:
-            cells.append(charts.svg_panel(lines, unit, scale) if lines else "")
-        rows.append({"key": key, "title": title, "unit": unit, "cells": cells})
-    return {"rows": rows, "legend": legend}
+        by_col = [[(rid, label, ser[key], charts.COLORS[i % len(charts.COLORS)])
+                   for i, (rid, label, ser) in enumerate(c.get("round_series", [])) if ser.get(key)]
+                  for c in columns]
+        every = [ln for lines in by_col for ln in lines]
+        if not every:
+            continue
+        scale = charts.scale_of(every)
+        rows.append({"key": key, "title": title, "cells": [charts.svg_panel(l, unit, scale) for l in by_col]})
+    return rows
 
 
 def build(con, specs, ref=None, lang="en"):
@@ -243,10 +238,10 @@ def build(con, specs, ref=None, lang="en"):
     differ = {n for n in names if len({c["settings"].get(n) for c in live}) > 1
               or any(c["settings"].get(n) == "varies" for c in live)}
     workloads = {c["cond"]["workload"] for c in live}
-    charts_block = _chart_rows(columns)
+    chart_rows = _chart_rows(columns)
     for c in columns:
         c.pop("round_series", None)
-    return {"columns": columns, "chart_rows": charts_block["rows"], "chart_legend": charts_block["legend"], "metrics": metrics, "settings": names, "settings_differ": differ,
+    return {"columns": columns, "chart_rows": chart_rows, "metrics": metrics, "settings": names, "settings_differ": differ,
             "ref": refcol["spec"] if refcol else None,
             "mixed_workloads": len(workloads) > 1, "docs": {k: metric_doc(k, docs) for k in metrics},
             "settings_docs": sdocs}

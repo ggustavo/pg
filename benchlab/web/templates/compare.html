@@ -3,7 +3,8 @@
 {% block title %}Compare{% endblock %}
 {% block mainclass %}wide{% endblock %}
 {% block body %}
-<div class="compare">
+<div class="compare" id="compare">
+<button type="button" id="picker-toggle" title="Show or hide the experiment list">« hide list</button>
 <aside class="picker">
   <form method="get" action="/compare" id="pick">
     <h2>Columns</h2>
@@ -43,16 +44,6 @@
   </div>
 {% else %}
   {% if data.mixed_workloads %}<p class="warn">The columns use different workloads: only compare metrics that make sense across them (per-request values, hit ratios).</p>{% endif %}
-  {% if data.chart_legend %}
-  <div class="rounds-toggle">
-    <span class="small muted">Rounds shown in the charts:</span>
-    <button type="button" class="small" onclick="setAllRounds(true)">all</button>
-    <button type="button" class="small" onclick="setAllRounds(false)">none</button>
-    {% for l in data.chart_legend %}
-    <label class="rt"><input type="checkbox" checked data-toggle-round="{{ l.id }}" onchange="toggleRound('{{ l.id }}', this.checked)"> <span class="sw" style="background:{{ l.color }}"></span>{{ l.label }}</label>
-    {% endfor %}
-  </div>
-  {% endif %}
   <div class="scroller">
   <table class="cmp">
     <thead>
@@ -69,6 +60,7 @@
               {% if col.spec == data.ref %}<span class="tag">reference</span>
               {% else %}<a href="{{ url_with(ref=col.spec) }}">make reference</a>{% endif %}
               · <a href="{{ url_without_col(col.spec) }}">remove</a>
+              {% if col.chart_rounds %}· <a href="#" class="rounds-open" data-dlg="rounds-{{ loop.index }}">rounds <span>{{ col.chart_rounds | length }}/{{ col.chart_rounds | length }}</span></a>{% endif %}
             </div>
           {% endif %}
         </th>
@@ -76,14 +68,12 @@
       </tr>
     </thead>
     {% if data.chart_rows %}
-    <tbody class="grp {{ 'collapsed' if 'Charts' in collapsed_groups }}" data-group="Charts">
-      <tr class="grouprow"><th class="sticky-col" colspan="1"><button type="button" class="toggle">Charts (one line per round; same scale across each row)</button></th><td colspan="{{ data.columns | length }}"></td></tr>
+    <tbody class="grp" data-group="Charts">
+      <tr class="grouprow"><th class="sticky-col"><button type="button" class="toggle">Charts</button></th><td colspan="{{ data.columns | length }}"></td></tr>
       {% for row in data.chart_rows %}
-      <tr class="mrow chartrow">
-        <th class="sticky-col mname">{{ row.title }}{% if row.unit %} <div class="unit">{{ row.unit }}</div>{% endif %}</th>
-        {% for cell in row.cells %}
-        <td class="chart">{% if cell %}{{ cell | safe }}{% else %}<span class="muted small">no data</span>{% endif %}</td>
-        {% endfor %}
+      <tr class="mrow">
+        <th class="sticky-col mname">{{ row.title }}</th>
+        {% for cell in row.cells %}<td class="chart">{% if cell %}{{ cell | safe }}{% else %}<span class="muted small">no data</span>{% endif %}</td>{% endfor %}
       </tr>
       {% endfor %}
     </tbody>
@@ -133,25 +123,57 @@
   </details>
   {% endfor %}
   {% endif %}
-  <p class="muted small">Charts come only from the saved files: throughput = requests done (cumulative; per second for short loads), requests per second, PostgreSQL CPU (only rounds run with <code>--sampler</code>; no database query during rounds), machine CPU from vmstat (us + sy).</p>
-  <script>
-  function toggleRound(id, on) {
-    document.querySelectorAll('polyline[data-round="' + id + '"]').forEach(function (el) {
-      el.style.display = on ? '' : 'none';
-    });
-  }
-  function setAllRounds(on) {
-    document.querySelectorAll('input[data-toggle-round]').forEach(function (cb) {
-      cb.checked = on;
-      toggleRound(cb.dataset.toggleRound, on);
-    });
-  }
-  </script>
+  {% for col in data.columns %}{% if col.chart_rounds %}
+  <dialog class="rounds-dlg" id="rounds-{{ loop.index }}">
+    <h2>Rounds in the charts</h2>
+    <p class="muted small">{{ col.label }}</p>
+    <p><button type="button" class="btn" data-all="1">all</button> <button type="button" class="btn" data-all="0">none</button></p>
+    {% for r in col.chart_rounds %}
+    <label><input type="checkbox" checked value="{{ r.id }}"> <span class="sw" style="background:{{ r.color }}"></span>{{ r.label }}</label>
+    {% endfor %}
+    <form method="dialog"><button class="btn">close</button></form>
+  </dialog>
+  {% endif %}{% endfor %}
   <script id="docs" type="application/json">{{ data.docs | tojson }}</script>
   <script id="sdocs" type="application/json">{{ data.settings_docs | tojson }}</script>
 {% endif %}
 </section>
 </div>
+<script>
+(function () {
+  var box = document.getElementById('compare'), btn = document.getElementById('picker-toggle');
+  function setList(hidden) {
+    box.classList.toggle('nolist', hidden);
+    btn.textContent = hidden ? '» experiments' : '« hide list';
+    localStorage.setItem('benchlab.nolist', hidden ? '1' : '');
+  }
+  btn.addEventListener('click', function () { setList(!box.classList.contains('nolist')); });
+  setList(localStorage.getItem('benchlab.nolist') === '1');
+
+  document.querySelectorAll('.rounds-open').forEach(function (link) {
+    var dlg = document.getElementById(link.dataset.dlg), boxes = dlg.querySelectorAll('input');
+    function apply() {
+      var on = 0;
+      boxes.forEach(function (cb) {
+        on += cb.checked;
+        document.querySelectorAll('polyline[data-round="' + cb.value + '"]').forEach(function (line) {
+          line.style.display = cb.checked ? '' : 'none';
+        });
+      });
+      link.querySelector('span').textContent = on + '/' + boxes.length;
+    }
+    link.addEventListener('click', function (e) { e.preventDefault(); dlg.showModal(); });
+    dlg.addEventListener('change', apply);
+    dlg.querySelectorAll('[data-all]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        boxes.forEach(function (cb) { cb.checked = b.dataset.all === '1'; });
+        apply();
+      });
+    });
+    apply();
+  });
+})();
+</script>
 
 <dialog id="help">
   <form method="dialog"><button class="close" aria-label="Close">×</button></form>
