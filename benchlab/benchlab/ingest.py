@@ -55,11 +55,18 @@ def _sum(rows, key):
 def benchbase_metrics(round_dir):
     s = _json(_one(round_dir, "*.summary.json"))
     lat = s.get("Latency Distribution", {})
+    # The author's BenchBase writes "Benchmark Runtime" and no "Measured Requests": take the
+    # runtime from the summary, and count the requests in raw.csv (one row per request, no warm-up).
+    runtime_ns = s.get("Elapsed Time (nanoseconds)", s.get("Benchmark Runtime (nanoseconds)")) or 0
+    requests = s.get("Measured Requests")
+    if requests is None:
+        with open(_one(round_dir, "*.raw.csv"), encoding="utf-8") as f:
+            requests = sum(1 for _ in f) - 1
     m = {
         "bb.throughput": s.get("Throughput (requests/second)"),
         "bb.goodput": s.get("Goodput (requests/second)"),
-        "bb.requests": s.get("Measured Requests"),
-        "bb.elapsed_s": (s.get("Elapsed Time (nanoseconds)") or 0) / 1e9,
+        "bb.requests": requests,
+        "bb.elapsed_s": runtime_ns / 1e9,
     }
     for key, name in (("avg", "Average"), ("p50", "Median"), ("p95", "95th Percentile"),
                       ("p99", "99th Percentile"), ("max", "Maximum")):
