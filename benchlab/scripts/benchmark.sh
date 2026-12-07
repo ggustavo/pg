@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: benchmark.sh <workload> [--time N] [--terminals N] [--warmup N] [--rate N] [--weights LIST]
+# Usage: benchmark.sh <workload> [--time N] [--terminals N] [--warmup N] [--rate N] [--weights LIST] [--sampler]
 #                                [--randomSeed N] [--selectivity X] [--serial true|false]
 # Run BenchBase on the server that is running and collect PostgreSQL statistics. Needs a fresh restore.sh.
 # The result is only compared after scripts/save.sh.
@@ -8,8 +8,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 [ $# -ge 1 ] || { echo "Usage: benchmark.sh <workload> [--time N] ..." >&2; exit 2; }
 WORKLOAD="$1"; shift
 OVERRIDES=()
+SAMPLER=0
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 while [ $# -gt 0 ]; do
     case "$1" in
+        --sampler) SAMPLER=1; shift ;;
         --time|--terminals|--warmup|--rate|--weights|--randomSeed|--selectivity|--serial)
             [ -n "${2:-}" ] || { echo "Error: $1 needs a value" >&2; exit 2; }
             OVERRIDES+=("${1#--}=$2"); shift 2 ;;
@@ -91,11 +94,17 @@ PYEOF
 
 vmstat 5 > "$OUT/vmstat.log" 2>&1 &
 VMSTAT_PID=$!
-trap 'kill "$VMSTAT_PID" 2>/dev/null || true' EXIT
+SAMPLER_PID=""
+if [ "$SAMPLER" = 1 ]; then  # optional, off by default: PostgreSQL CPU every 5 s from /proc, pinned to CPUs 2,3
+    taskset -c "$BENCH_CPUS" python3 -I "$SCRIPTS_DIR/cpu_timeline.py" "$OUT/timeline.jsonl" "$PGDATA_DIR/postmaster.pid" 5 > "$OUT/sampler.log" 2>&1 &
+    SAMPLER_PID=$!
+fi
+trap 'kill "$VMSTAT_PID" 2>/dev/null || true; [ -n "$SAMPLER_PID" ] && kill -TERM "$SAMPLER_PID" 2>/dev/null || true' EXIT
 cpu_snapshot "$OUT/pg_cpu_before.json"
 echo "BenchBase $BENCHMARK on CPUs $BENCH_CPUS"
 (cd "$BB_DIR" && LANG=en_US.UTF-8 taskset -c "$BENCH_CPUS" java -Duser.language=en -Duser.country=US \
     -jar benchbase.jar -b "$BENCHMARK" -c "$OUT/workload.xml" --execute=true -d "$OUT")
+if [ -n "$SAMPLER_PID" ]; then kill -TERM "$SAMPLER_PID" 2>/dev/null || true; wait "$SAMPLER_PID" 2>/dev/null || true; fi
 cpu_snapshot "$OUT/pg_cpu_after.json"
 ls "$OUT"/*.summary.json >/dev/null 2>&1 || { echo "Error: BenchBase wrote no summary.json" >&2; exit 1; }
 

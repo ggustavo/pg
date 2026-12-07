@@ -59,6 +59,7 @@
               {% if col.spec == data.ref %}<span class="tag">reference</span>
               {% else %}<a href="{{ url_with(ref=col.spec) }}">make reference</a>{% endif %}
               · <a href="{{ url_without_col(col.spec) }}">remove</a>
+              · <a href="/charts?cond={{ col.spec }}">chart</a>
             </div>
           {% endif %}
         </th>
