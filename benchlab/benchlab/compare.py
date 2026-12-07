@@ -5,7 +5,9 @@ Column specs:
   <condition_key>@<exec_id>   only the valid rounds of that execution (scratch or not)
   r<round_id>                 one round
 """
+import glob
 import json
+import os
 import re
 
 from . import catalog, stats_lib, store
@@ -20,9 +22,21 @@ def describe_params(params):
     return " ".join(f"{k}={v}" for k, v in sorted(params.items())) if params else ""
 
 
-def label(cond):
+def streams_of(con, key):
+    """Number of BenchBase terminals (= streams) of a condition, read from its saved workload.xml."""
+    for row in store.rows(con, "SELECT dir FROM rounds WHERE condition_key=? AND dir IS NOT NULL", key):
+        for name in ("workload.xml", "*.config.xml"):
+            for path in sorted(glob.glob(os.path.join(row["dir"], name))):
+                m = re.search(r"<terminals>\s*(\d+)\s*</terminals>", open(path, encoding="utf-8").read())
+                if m:
+                    return int(m.group(1))
+    return None
+
+
+def label(cond, streams=None):
     p = describe_params(cond.get("params") or {})
-    return f"{cond['target']} · {cond['workload']}" + (f" · {p}" if p else "")
+    fl = f" · {streams} streams" if streams else ""
+    return f"{cond['target']} · {cond['workload']}{fl}" + (f" · {p}" if p else "")
 
 
 def conditions(con, include_scratch=False, workload=None):
@@ -39,14 +53,14 @@ def conditions(con, include_scratch=False, workload=None):
     official = store.rows(con, sql + " AND e.scratch=0 GROUP BY r.condition_key ORDER BY last DESC", *args)
     for row in official:
         cond = json.loads(row["cond"])
-        out.append({"spec": row["key"], "key": row["key"], "cond": cond, "label": label(cond), "n": row["n"],
+        out.append({"spec": row["key"], "key": row["key"], "cond": cond, "label": label(cond, streams_of(con, row["key"])), "n": row["n"],
                     "workload": row["workload"], "executions": row["execs"], "last": row["last"],
                     "arm_labels": row["labels"], "scratch": False})
     if include_scratch:
         for row in store.rows(con, sql + " AND e.scratch=1 GROUP BY r.condition_key, e.id ORDER BY last DESC", *args):
             cond = json.loads(row["cond"])
             out.append({"spec": f"{row['key']}@{row['execs']}", "key": row["key"], "cond": cond,
-                        "label": label(cond), "n": row["n"], "workload": row["workload"],
+                        "label": label(cond, streams_of(con, row["key"])), "n": row["n"], "workload": row["workload"],
                         "executions": row["execs"], "last": row["last"], "arm_labels": row["labels"],
                         "scratch": True})
     return out
@@ -111,7 +125,7 @@ def build(con, specs, ref=None):
         settings = {}
         for row in store.rows(con, f"SELECT name, value FROM round_settings WHERE round_id IN ({q})", *ids):
             settings.setdefault(row["name"], set()).add(row["value"])
-        columns.append({"spec": spec, "missing": False, "label": label(cond), "cond": cond, "n": len(ids),
+        columns.append({"spec": spec, "missing": False, "label": label(cond, streams_of(con, rounds[0]["condition_key"] if "condition_key" in rounds[0].keys() else spec)), "cond": cond, "n": len(ids),
                         "rounds": [{"id": r["id"], "exec": r["execution_id"], "seq": r["seq"], "arm": r["arm_label"]}
                                    for r in rounds],
                         "scratch": any(r["scratch"] for r in rounds), "stats": stats,
