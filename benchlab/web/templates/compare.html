@@ -43,6 +43,16 @@
   </div>
 {% else %}
   {% if data.mixed_workloads %}<p class="warn">The columns use different workloads: only compare metrics that make sense across them (per-request values, hit ratios).</p>{% endif %}
+  {% if data.chart_legend %}
+  <div class="rounds-toggle">
+    <span class="small muted">Rounds shown in the charts:</span>
+    <button type="button" class="small" onclick="setAllRounds(true)">all</button>
+    <button type="button" class="small" onclick="setAllRounds(false)">none</button>
+    {% for l in data.chart_legend %}
+    <label class="rt"><input type="checkbox" checked data-toggle-round="{{ l.id }}" onchange="toggleRound('{{ l.id }}', this.checked)"> <span class="sw" style="background:{{ l.color }}"></span>{{ l.label }}</label>
+    {% endfor %}
+  </div>
+  {% endif %}
   <div class="scroller">
   <table class="cmp">
     <thead>
@@ -59,13 +69,25 @@
               {% if col.spec == data.ref %}<span class="tag">reference</span>
               {% else %}<a href="{{ url_with(ref=col.spec) }}">make reference</a>{% endif %}
               · <a href="{{ url_without_col(col.spec) }}">remove</a>
-              · <a href="/charts?cond={{ col.spec }}">chart</a>
             </div>
           {% endif %}
         </th>
         {% endfor %}
       </tr>
     </thead>
+    {% if data.chart_rows %}
+    <tbody class="grp {{ 'collapsed' if 'Charts' in collapsed_groups }}" data-group="Charts">
+      <tr class="grouprow"><th class="sticky-col" colspan="1"><button type="button" class="toggle">Charts (one line per round; same scale across each row)</button></th><td colspan="{{ data.columns | length }}"></td></tr>
+      {% for row in data.chart_rows %}
+      <tr class="mrow chartrow">
+        <th class="sticky-col mname">{{ row.title }}{% if row.unit %} <div class="unit">{{ row.unit }}</div>{% endif %}</th>
+        {% for cell in row.cells %}
+        <td class="chart">{% if cell %}{{ cell | safe }}{% else %}<span class="muted small">no data</span>{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endif %}
     {% for g in groups %}
     <tbody class="grp {{ 'collapsed' if g.name in collapsed_groups }}" data-group="{{ g.name }}">
       <tr class="grouprow"><th class="sticky-col" colspan="1"><button type="button" class="toggle">{{ g.name }}</button></th><td colspan="{{ data.columns | length }}"></td></tr>
@@ -111,6 +133,20 @@
   </details>
   {% endfor %}
   {% endif %}
+  <p class="muted small">Charts come only from the saved files: throughput = requests done (cumulative; per second for short loads), requests per second, PostgreSQL CPU (only rounds run with <code>--sampler</code>; no database query during rounds), machine CPU from vmstat (us + sy).</p>
+  <script>
+  function toggleRound(id, on) {
+    document.querySelectorAll('polyline[data-round="' + id + '"]').forEach(function (el) {
+      el.style.display = on ? '' : 'none';
+    });
+  }
+  function setAllRounds(on) {
+    document.querySelectorAll('input[data-toggle-round]').forEach(function (cb) {
+      cb.checked = on;
+      toggleRound(cb.dataset.toggleRound, on);
+    });
+  }
+  </script>
   <script id="docs" type="application/json">{{ data.docs | tojson }}</script>
   <script id="sdocs" type="application/json">{{ data.settings_docs | tojson }}</script>
 {% endif %}

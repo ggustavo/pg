@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 
 from flask import Flask, abort, redirect, render_template, request, session, url_for, jsonify  # noqa: E402
 
-from benchlab import catalog, charts, compare, paths, runbook, runner, store  # noqa: E402
+from benchlab import catalog, compare, paths, runbook, runner, store  # noqa: E402
 
 
 def load_env(path):
@@ -284,36 +284,6 @@ def compare_page():
     return render_template("compare.html", conds=conds, specs=specs, ref=ref, data=data, groups=groups,
                            show_scratch=show_scratch, workload=wl, workloads=workloads,
                            show_rounds=request.args.get("rounds") == "1", page="compare")
-
-
-@app.route("/charts")
-def charts_page():
-    """Time series of rounds, overlaid. ?r=<round id> (repeat) and ?cond=<condition key or key@execution> (repeat)."""
-    con = db()
-    rounds = []
-    for rid in request.args.getlist("r"):
-        if rid.isdigit():
-            row = store.one(con, "SELECT r.*, e.id AS exec_id FROM rounds r JOIN executions e ON e.id=r.execution_id WHERE r.id=?", int(rid))
-            if row is not None:
-                rounds.append(row)
-    for spec in request.args.getlist("cond"):
-        rounds.extend(compare._rounds_for(con, spec))
-    seen, unique = set(), []
-    for r in rounds:
-        if r["id"] not in seen:
-            seen.add(r["id"])
-            unique.append(r)
-    lines = []
-    for i, r in enumerate(unique):
-        ser = charts.series_for(r["dir"], r["workload"])
-        lines.append({"label": f"exec #{r['execution_id']} · r{r['seq']} · {r['arm_label']}", "color": charts.COLORS[i % len(charts.COLORS)],
-                      "series": ser, "dir": r["dir"]})
-    panels = []
-    for key, title, unit in charts.PANELS:
-        ser = [(l["label"], l["series"][key], l["color"]) for l in lines if l["series"].get(key)]
-        panels.append({"title": title, "unit": unit, "svg": charts.svg_panel(ser, unit) if ser else None,
-                       "legend": [(l["label"], l["color"]) for l in lines if l["series"].get(key)]})
-    return render_template("charts.html", lines=lines, panels=panels, page="compare")
 
 
 @app.route("/catalog")

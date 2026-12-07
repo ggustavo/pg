@@ -10,7 +10,7 @@ import json
 import os
 import re
 
-from . import catalog, stats_lib, store
+from . import catalog, charts, stats_lib, store
 
 VALID = "r.status='ok' AND r.invalid=0 AND r.condition_key IS NOT NULL"
 # Settings that differ for reasons unrelated to the experiment (port of base vs versions, file paths)
@@ -155,6 +155,30 @@ def metric_doc(key, docs=None):
     return {"label": key, "group": "Other", "unit": "", "description": "No description yet."}
 
 
+def _chart_rows(columns):
+    """Charts for /compare: one row per panel, one cell per column. Every row uses one shared scale
+    (max over all columns), so the cells compare directly. Colours are fixed per round."""
+    color_of, legend = {}, []
+    for c in columns:
+        for rid, label, _ in c.get("round_series", []):
+            if rid not in color_of:
+                color_of[rid] = charts.COLORS[len(color_of) % len(charts.COLORS)]
+                legend.append({"id": rid, "label": label, "color": color_of[rid]})
+    rows = []
+    for key, title, unit in charts.PANELS:
+        lines_by_col = []
+        for c in columns:
+            lines = [(rid, label, ser[key], color_of[rid]) for rid, label, ser in c.get("round_series", []) if ser.get(key)]
+            lines_by_col.append((c, lines))
+        all_lines = [ln for _, lines in lines_by_col for ln in lines]
+        scale = charts.scale_of(all_lines) if all_lines else None
+        cells = []
+        for c, lines in lines_by_col:
+            cells.append(charts.svg_panel(lines, unit, scale) if lines else "")
+        rows.append({"key": key, "title": title, "unit": unit, "cells": cells})
+    return {"rows": rows, "legend": legend}
+
+
 def build(con, specs, ref=None, lang="en"):
     """Comparison data: columns (with stats per metric) and settings rows."""
     docs = catalog.metrics_doc(lang)
@@ -178,6 +202,8 @@ def build(con, specs, ref=None, lang="en"):
             settings.setdefault(row["name"], set()).add(row["value"])
         columns.append({"spec": spec, "missing": False, "label": label(cond, streams_of(con, rounds[0]["condition_key"] if "condition_key" in rounds[0].keys() else spec)), "cond": cond, "n": len(ids),
                         "tables": statio_tables([r["dir"] for r in rounds]),
+                        "round_series": [(r["id"], f"exec #{r['execution_id']} · r{r['seq']} · {r['arm_label']}",
+                                          charts.series_for(r["dir"], r["workload"])) for r in rounds],
                         "rounds": [{"id": r["id"], "exec": r["execution_id"], "seq": r["seq"], "arm": r["arm_label"]}
                                    for r in rounds],
                         "scratch": any(r["scratch"] for r in rounds), "stats": stats,
@@ -217,7 +243,10 @@ def build(con, specs, ref=None, lang="en"):
     differ = {n for n in names if len({c["settings"].get(n) for c in live}) > 1
               or any(c["settings"].get(n) == "varies" for c in live)}
     workloads = {c["cond"]["workload"] for c in live}
-    return {"columns": columns, "metrics": metrics, "settings": names, "settings_differ": differ,
+    charts_block = _chart_rows(columns)
+    for c in columns:
+        c.pop("round_series", None)
+    return {"columns": columns, "chart_rows": charts_block["rows"], "chart_legend": charts_block["legend"], "metrics": metrics, "settings": names, "settings_differ": differ,
             "ref": refcol["spec"] if refcol else None,
             "mixed_workloads": len(workloads) > 1, "docs": {k: metric_doc(k, docs) for k in metrics},
             "settings_docs": sdocs}

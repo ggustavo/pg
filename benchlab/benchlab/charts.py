@@ -15,9 +15,9 @@ from datetime import datetime
 BIN = 5  # seconds per bin for requests/s and the timeline
 PANELS = [
     ("throughput", "Throughput", "requests done (cumulative or per s)"),
-    ("req_s", "Requests per second", "requests / s (5 s bins)"),
-    ("cores", "PostgreSQL CPU", "cores busy (PostgreSQL only; --sampler runs)"),
-    ("machine_cpu", "Machine CPU (vmstat)", "% (whole machine: us + sy)"),
+    ("req_s", "Requests per second", "requests / s"),
+    ("cores", "PostgreSQL CPU", "cores busy (only --sampler rounds)"),
+    ("machine_cpu", "Machine CPU", "% us+sy (whole machine, vmstat)"),
 ]
 
 
@@ -135,14 +135,20 @@ def _iso(ts):
 COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"]
 
 
-def svg_panel(series, unit, width=860, height=200):
-    """Inline SVG line chart. series: list of (label, [(x, y), ...], color). No scripts, no external files."""
-    pts_all = [(x, y) for _, pts, _ in series for x, y in pts if y is not None]
-    if not pts_all:
-        return None
-    x_max = max(x for x, _ in pts_all) or 1.0
-    y_max = max(y for _, y in pts_all) or 1.0
-    left, right, top, bottom = 60, 10, 10, 30
+def scale_of(lines):
+    """Shared (x_max, y_max) over lines = [(round_id, label, pts, color)]: every column of one row uses the same axes."""
+    xs = [x for _, _, pts, _ in lines for x, y in pts if y is not None]
+    ys = [y for _, _, pts, _ in lines for x, y in pts if y is not None]
+    return (max(xs) if xs else 1.0) or 1.0, (max(ys) if ys else 1.0) or 1.0
+
+
+def svg_panel(lines, unit, scale, width=360, height=190):
+    """Inline SVG, one polyline per round. lines: [(round_id, label, [(x, y)...], color)].
+    Every polyline has data-round=<id>, so the page can hide it. No scripts, no external files."""
+    if not lines:
+        return ""
+    x_max, y_max = scale
+    left, right, top, bottom = 52, 8, 16, 30
     w, h = width - left - right, height - top - bottom
 
     def X(x):
@@ -151,26 +157,28 @@ def svg_panel(series, unit, width=860, height=200):
     def Y(y):
         return top + h * (1 - y / y_max)
 
-    parts = [f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">',
+    parts = [f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" role="img">',
              f'<line x1="{left}" y1="{top + h}" x2="{left + w}" y2="{top + h}" stroke="#888"/>',
              f'<line x1="{left}" y1="{top}" x2="{left}" y2="{top + h}" stroke="#888"/>']
-    for frac, label in ((0, "0"), (0.5, f"{y_max / 2:.4g}"), (1, f"{y_max:.4g}")):
+    for frac in (0, 0.5, 1):
         yy = top + h * (1 - frac)
-        parts.append(f'<text x="{left - 6}" y="{yy + 4}" text-anchor="end" font-size="11">{label}</text>')
-    for k in range(0, 6):
-        xv = x_max * k / 5
-        parts.append(f'<text x="{X(xv)}" y="{top + h + 16}" text-anchor="middle" font-size="11">{xv:.0f}s</text>')
-    parts.append(f'<text x="{left + 4}" y="{top + 12}" font-size="11" fill="#555">{unit}</text>')
-    for label, pts, color in series:
+        parts.append(f'<line x1="{left - 3}" y1="{yy}" x2="{left}" y2="{yy}" stroke="#888"/>')
+        parts.append(f'<text x="{left - 5}" y="{yy + 4}" text-anchor="end" font-size="10">{y_max * frac:.4g}</text>')
+    for k in range(0, 5):
+        xv = x_max * k / 4
+        parts.append(f'<text x="{X(xv):.1f}" y="{top + h + 13}" text-anchor="middle" font-size="10">{xv:.0f}</text>')
+    parts.append(f'<text x="{left + w}" y="{top + h + 26}" text-anchor="end" font-size="10" fill="#555">time (s)</text>')
+    parts.append(f'<text x="{left}" y="10" font-size="10" fill="#555">{unit}</text>')
+    for rid, label, pts, color in lines:
         run = []
         for x, y in pts:
             if y is None:
                 if len(run) > 1:
-                    parts.append(f'<polyline fill="none" stroke="{color}" stroke-width="1.6" points="{" ".join(run)}"/>')
+                    parts.append(f'<polyline class="ln" data-round="{rid}" fill="none" stroke="{color}" stroke-width="1.6" points="{" ".join(run)}"><title>{label}</title></polyline>')
                 run = []
                 continue
             run.append(f"{X(x):.1f},{Y(y):.1f}")
         if len(run) > 1:
-            parts.append(f'<polyline fill="none" stroke="{color}" stroke-width="1.6" points="{" ".join(run)}"/>')
+            parts.append(f'<polyline class="ln" data-round="{rid}" fill="none" stroke="{color}" stroke-width="1.6" points="{" ".join(run)}"><title>{label}</title></polyline>')
     parts.append("</svg>")
     return "".join(parts)

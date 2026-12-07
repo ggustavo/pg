@@ -45,7 +45,7 @@
       <td class="num">{{ x.m.get('bb.throughput') | num }}</td><td class="num">{{ x.m.get('bb.lat_p95_ms') | num }}</td>
       <td class="num">{{ x.m.get('db.hit_pct') | num(3) }}</td><td class="num">{{ x.m.get('req.blocks_read') | num }}</td>
       <td class="num">{{ x.m.get('req.cpu_us') | num }}</td>
-      <td>{% if r.condition_key %}<a href="/compare?c={{ r.condition_key }}@{{ ex.id }}">{{ r.condition_key }}</a>{% else %}—{% endif %} · <a href="/charts?r={{ r.id }}">chart</a></td>
+      <td>{% if r.condition_key %}<a href="/compare?c={{ r.condition_key }}@{{ ex.id }}">{{ r.condition_key }}</a>{% else %}—{% endif %}</td>
     </tr>
     {% if r.invalid %}<tr class="invalid"><td></td><td colspan="9" class="msg">invalid: {{ r.invalid_reason }}</td></tr>{% endif %}
     <tr><td></td><td colspan="9">
