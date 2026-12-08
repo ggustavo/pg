@@ -19,7 +19,7 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
-| Next step | EXP-13 done (see below): benchlab reproduces EXP-11 and the thesis hit-ratio gain; the micro-benchmark is CPU-bound on this machine. Next: user's decision |
+| Next step | EXP-14 (BAC) closed at iteration 6 by the user's decision (2026-12-08). Next: user's new idea |
 
 ## Operating protocol
 - **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
@@ -57,6 +57,30 @@ Plan: `Shared/research/plans/EXP-13-MICRO-SF10-BENCHLAB-CPU.md`. Execution #7 (`
 - PostgreSQL used 1.97-1.99 of its 2 cores in every round, with no disk wait: PBM is slower because it spends ~12 % more CPU. The hypothesis "split reads cause disk wait" is rejected. The pre-set CPU criterion is degenerate under CPU saturation.
 - About 1/4 of the extra CPU is kernel time that follows the number of read requests (estimate from vmstat); the rest was not separated.
 - benchlab did not read time and request count from the author's BenchBase; fixed on 2026-12-07 and execution #7 re-ingested.
+
+### EXP-14 (2026-12-07/08): BAC, new replacement policy, same micro-benchmark as EXP-13
+Plan and iteration log: `Shared/research/plans/EXP-14-BAC-CICLO-MICRO-SF10.md`; analysis: `research/analyses/02-bac.md`. Code: branch `exp/bac`, commit `1ae4843b12`, version `bac_2026_12_07_21_41`. Only BAC was measured (3 rounds per level), against the fixed CLOCK and PBM reference of execution #7 (not rerun). Final execution #29, no PANIC/TRAP/ASSERT/FATAL.
+
+| Streams | Hit ratio CLOCK / BAC / PBM | Time s CLOCK / BAC / PBM | PostgreSQL CPU s CLOCK / BAC / PBM | Mean read KiB BAC |
+|---|---|---|---|---|
+| 2 | 23.2 / 41.7 / 45.9 | 157.7 / 154.7 / 176.7 | 312.6 / 307.8 / 351.0 | 102.5 |
+| 4 | 31.5 / 47.5 / 54.1 | 310.0 / 308.3 / 344.7 | 617.4 / 614.0 / 686.7 | 106.0 |
+| 8 | 28.6 / 47.3 / 52.5 | 619.0 / 611.0 / 691.3 | 1236 / 1218 / 1379 | 111.3 |
+
+| Iteration (execution) | Hit ratio 2/4/8 streams | Time vs. CLOCK 2/4/8 |
+|---|---|---|
+| 1 (#17) | 23.7 / 34.8 / 30.6 | +4.0 / +4.6 / +4.4 % |
+| 2 (#21) | 24.5 / 31.2 / 30.9 | +3.8 / +4.4 / +4.2 % |
+| 3 (#23) | 28.1 / 33.1 / 34.0 | +3.2 / +4.5 / +3.4 % |
+| 4 (#25) | 38.6 / 41.5 / 42.2 | +0.6 / +2.5 / +1.0 % |
+| 5 (#27) | 37.6 / 42.4 / 41.1 | 0.0 / +1.2 / +0.6 % |
+| 6 (#29) | 41.7 / 47.5 / 47.3 | -1.9 / -0.5 / -1.3 % |
+
+- H14 (hit >= CLOCK + 11 pp, time <= CLOCK + 1 %, CPU <= CLOCK + 3 %): met at all 3 levels.
+- H14b (hit >= PBM, time <= CLOCK + 1 %): not met; 4.3 / 6.6 / 5.2 pp short of PBM.
+- The time differences against CLOCK are small; the 95 % interval excludes zero only at 8 streams.
+- Negative results, left off by default: ring admission and the dead-extent queue.
+- Limits: tuned and measured on this single workload only; several release-test thresholds were changed after seeing data (declared in section 11 of the plan). Not merged as champion.
 
 ## Legacy experiments (before benchlab)
 
