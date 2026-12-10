@@ -19,7 +19,7 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
-| Next step | EXP-15 (PBM autopsy) done (2026-12-10). Draft EXP-16 ("PBM per group with memory", M13) awaits the user's approval |
+| Next step | EXP-16 closed (2026-12-10): H16 discarded. Draft EXP-17 (isolate the scan-shift fix M6 on the PBM-G binary, plus an offline Belady ceiling) awaits the user's approval |
 
 ## Operating protocol
 - **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
@@ -95,6 +95,13 @@ Plan: `Shared/research/plans/EXP-15-AUTOPSIA-RAPIDA-PBM.md`; analysis: §10 of `
 - A1 passes (vs. CLOCK: time +1.6 %, was +11.5 %; hit +22.7 pp; pages read −33 %). A2/A3 fail (hit −9 to −15 pp, CPU gain < 3 %).
 - Part B (share of misses, lower bound because 11 % of ghost entries were overwritten): re-read of a page evicted as "nobody requests" 59.9 %; re-read of a requested page before its predicted time 19.9 %; index/trailing/random 0; BRIN < 0.1 %.
 - Queue: M13 (group as unit + group frequency, M1/M8/M6 folded in) goes up; M5 and M7 drop.
+
+### EXP-16 (2026-12-10): PBM-G (whole 1 MiB group eviction) and group frequency, same micro-benchmark
+Plan: `Shared/research/plans/EXP-16-PBM-GRUPO-COM-MEMORIA.md`; analysis: §11 of `research/analyses/01-baseline-clock-vs-pbm.md`. Step 1: execution #32 (`pbm_all_2026_12_02_15_08`, `pbm_evict_whole_block_group=on`, n = 3 per level). Step 2: execution #33 (`pbmg_2026_12_10_16_30`, branch `exp/pbmg`, commit `b78d8316d8`, 10 rounds). No PANIC/TRAP/SEGV/FATAL, `pbm.invariants` = 0.
+
+- **Step 1, PBM-G confirmed at 2/4/8 streams** vs. PBM (EXP-13): read requests −48 / −56 / −61 %, hit +0.3 / +1.0 / +1.2 pp, time and CPU −9 to −11 %. vs. CLOCK: hit +23 / +23 / +25 pp, time −0.6 / +1.4 / +1.0 %. PBM-G becomes the PBM reference.
+- **Step 2 (4 streams), H16 discarded:** G3 (group frequency + scan-shift fix) vs. PBM-G: hit +0.87 pp (55.7 vs. 54.9), below the +1 pp discard line; 1 of 3 rounds above the PBM-G maximum; re-reads of "nobody requests" pages −6.4 % per miss (target −20 %); CPU −3.5 %. Frequency alone (G1) ≈ +0.4 pp. Step 3 not run.
+- Open: the scan-shift fix (M6) may be worth ~+3 pp (post hoc, session effect not excluded). Queue: M13, M8, M12c drop; PBM-G stays. n = 1–3 per arm, no CI.
 
 ## Legacy experiments (before benchlab)
 

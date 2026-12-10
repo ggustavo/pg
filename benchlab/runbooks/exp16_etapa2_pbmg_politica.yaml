@@ -1,0 +1,122 @@
+name: exp16_etapa2_pbmg_politica
+description: |
+  EXP-16 etapa 2: new policy in version pbmg_2026_12_10_16_30 (commit b78d8316d8, branch exp/pbmg), 4 streams,
+  tpch_micro. Common: shared_buffers=2560MB, random_page_cost=1.1, enable_seqscan=off,
+  pbm_evict_use_freq=off, pbm_evict_whole_block_group=on. Arms (new GUCs default off):
+  G0 none (anchor), G3 pbm_group_freq=on + pbm_fix_scan_shift=on, G1 group_freq only,
+  G2 fix_scan_shift only, G0aut / G3aut add pbm_debug_autopsy=on. Order G0 G3 G1 G2 G3 G2 G1
+  G3 G0aut G3aut (10 rounds). No statistics collection during rounds.
+  Each round: restore, start, benchmark, save, stop.
+  Plan: research/plans/EXP-16-PBM-GRUPO-COM-MEMORIA.md (sections 8 and 9)
+
+actions:
+  # round 1/10 (G0)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on 
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G0_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 2/10 (G3)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_group_freq=on -c pbm_fix_scan_shift=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G3_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 3/10 (G1)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_group_freq=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G1_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 4/10 (G2)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_fix_scan_shift=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G2_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 5/10 (G3)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_group_freq=on -c pbm_fix_scan_shift=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G3_r2
+  - command: bash
+    params: scripts/stop.sh
+  # round 6/10 (G2)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_fix_scan_shift=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G2_r2
+  - command: bash
+    params: scripts/stop.sh
+  # round 7/10 (G1)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_group_freq=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G1_r2
+  - command: bash
+    params: scripts/stop.sh
+  # round 8/10 (G3)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_group_freq=on -c pbm_fix_scan_shift=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G3_r3
+  - command: bash
+    params: scripts/stop.sh
+  # round 9/10 (G0aut)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_debug_autopsy=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G0aut_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 10/10 (G3aut)
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_16_30 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_group_freq=on -c pbm_fix_scan_shift=on -c pbm_debug_autopsy=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/save.sh exp16_e2_G3aut_r1
+  - command: bash
+    params: scripts/stop.sh
