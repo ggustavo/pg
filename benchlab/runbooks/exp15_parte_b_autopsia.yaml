@@ -1,0 +1,36 @@
+name: exp15_parte_b_autopsia
+description: |
+  EXP-15 parte B (autopsy, test-only build): version pbm_2026_12_10_08_16 (commit 38b40cd4d4,
+  branch pbm-port-validade, counters aut_* via pbm_debug_autopsy=on). Workload tpch_micro
+  --terminals 4, same parameters as part A plus pbm_debug_autopsy=on. Two sequential rounds.
+  Each round: restore, start, benchmark, relfilenode->relname mapping (sql.sh, goes to the
+  action log), save, stop. Time and CPU are not judged; statio.hit_pct must be 52.1-57.5.
+  Plan: research/plans/EXP-15-AUTOPSIA-RAPIDA-PBM.md (section 4)
+
+actions:
+  # round 1/2
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_2026_12_10_08_16 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_debug_autopsy=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/sql.sh "SELECT oid, relname, relfilenode, relkind, pg_relation_filepath(oid) FROM pg_class WHERE relfilenode <> 0 ORDER BY relfilenode;"
+  - command: bash
+    params: scripts/save.sh exp15_b_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 2/2
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbm_2026_12_10_08_16 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_debug_autopsy=on
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/sql.sh "SELECT oid, relname, relfilenode, relkind, pg_relation_filepath(oid) FROM pg_class WHERE relfilenode <> 0 ORDER BY relfilenode;"
+  - command: bash
+    params: scripts/save.sh exp15_b_r2
+  - command: bash
+    params: scripts/stop.sh

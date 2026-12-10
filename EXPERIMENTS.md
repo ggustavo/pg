@@ -19,7 +19,7 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
-| Next step | EXP-14 (BAC) closed at iteration 6 by the user's decision (2026-12-08). Next: user's new idea |
+| Next step | EXP-15 (PBM autopsy) done (2026-12-10). Draft EXP-16 ("PBM per group with memory", M13) awaits the user's approval |
 
 ## Operating protocol
 - **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
@@ -81,6 +81,20 @@ Plan and iteration log: `Shared/research/plans/EXP-14-BAC-CICLO-MICRO-SF10.md`; 
 - The time differences against CLOCK are small; the 95 % interval excludes zero only at 8 streams.
 - Negative results, left off by default: ring admission and the dead-extent queue.
 - Limits: tuned and measured on this single workload only; several release-test thresholds were changed after seeing data (declared in section 11 of the plan). Not merged as champion.
+
+### EXP-15 (2026-12-10): quick PBM autopsy, same micro-benchmark, 4 streams
+Plan: `Shared/research/plans/EXP-15-AUTOPSIA-RAPIDA-PBM.md`; analysis: §10 of `research/analyses/01-baseline-clock-vs-pbm.md`. Part A: execution #30 (`pbm_all_2026_12_02_15_08`, 7 rounds). Part B: execution #31 (`pbm_2026_12_10_08_16`, test-only autopsy counters, commit `38b40cd4d4`, 2 rounds). No PANIC/TRAP/SEGV/FATAL, `pbm.invariants` = 0. 2 rounds per arm, no CI: an indication for choosing the next plan, not paper numbers.
+
+| Arm | Hit % | Time vs ref | CPU vs ref | Read requests vs ref |
+|---|---|---|---|---|
+| A0 anchor | 53.3 | +1.3 % | +1.1 % | −3.8 % |
+| A1 whole block group | 53.4 / 55.0 | −7.4 / −9.8 % | −7.5 / −9.8 % | −55 / −56 % |
+| A2 3 samples | 44.7 / 42.8 | ~0 % | −0.1 / −0.2 % | +70 / +81 % |
+| A3 8 victims | 41.1 / 39.2 | −1.1 / −1.4 % | −1.3 / −1.6 % | +108 / +93 % |
+
+- A1 passes (vs. CLOCK: time +1.6 %, was +11.5 %; hit +22.7 pp; pages read −33 %). A2/A3 fail (hit −9 to −15 pp, CPU gain < 3 %).
+- Part B (share of misses, lower bound because 11 % of ghost entries were overwritten): re-read of a page evicted as "nobody requests" 59.9 %; re-read of a requested page before its predicted time 19.9 %; index/trailing/random 0; BRIN < 0.1 %.
+- Queue: M13 (group as unit + group frequency, M1/M8/M6 folded in) goes up; M5 and M7 drop.
 
 ## Legacy experiments (before benchlab)
 
