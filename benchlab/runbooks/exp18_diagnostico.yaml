@@ -1,0 +1,53 @@
+name: exp18_diagnostico
+description: |
+  EXP-18 diagnostic (autopsy and trace), released by the Orquestrador.
+  Version pbmg_2026_12_11_21_05 (PG-Dev, commits 585a5f79b7 and 9b0e611a76).
+  Workload tpch_micro --terminals 4, no warm-up.
+  Common parameters as EXP-16/17: shared_buffers=2560MB, random_page_cost=1.1, enable_seqscan=off,
+  pbm_evict_use_freq=off, pbm_evict_whole_block_group=on, pbm_debug_autopsy=on.
+  Arms, sequential: D0 (= G0, default scan shift) and D2 (= G2, pbm_fix_scan_shift=on).
+  Each arm: trace in data/traces/exp18_d0 or exp18_d2. Before stop.sh each round saves into the
+  trace folder: the user relation map (relfilenode >= 16384), the relNumber file (heap and user
+  indexes, one per line) and SELECT * FROM pbm_stats() (aut_* counters).
+  Time and CPU are not compared (trace and autopsy cost CPU).
+  Plan: research/plans/EXP-18-DIAGNOSTICO-FALTAS-QUE-O-OPT-EVITA.md (sections 4, 5, 9)
+
+actions:
+  # round 1/2: D0
+  - command: mkdir
+    params: -p /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d0
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_11_21_05 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_debug_autopsy=on -c pbm_debug_trace_dir=/var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d0
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/sql.sh -At -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d0/relmap_user.txt -c "SELECT relfilenode FROM pg_class WHERE relkind IN ('r','i') AND relnamespace='public'::regnamespace"
+  - command: bash
+    params: scripts/sql.sh -At -F, -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d0/relmap.csv -c "SELECT relfilenode, relname, relkind FROM pg_class WHERE relfilenode >= 16384 ORDER BY relfilenode"
+  - command: bash
+    params: scripts/sql.sh -At -F, -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d0/pbm_stats.csv -c "SELECT * FROM pbm_stats()"
+  - command: bash
+    params: scripts/save.sh exp18_d0_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 2/2: D2
+  - command: mkdir
+    params: -p /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d2
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_11_21_05 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_debug_autopsy=on -c pbm_fix_scan_shift=on -c pbm_debug_trace_dir=/var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d2
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/sql.sh -At -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d2/relmap_user.txt -c "SELECT relfilenode FROM pg_class WHERE relkind IN ('r','i') AND relnamespace='public'::regnamespace"
+  - command: bash
+    params: scripts/sql.sh -At -F, -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d2/relmap.csv -c "SELECT relfilenode, relname, relkind FROM pg_class WHERE relfilenode >= 16384 ORDER BY relfilenode"
+  - command: bash
+    params: scripts/sql.sh -At -F, -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp18_d2/pbm_stats.csv -c "SELECT * FROM pbm_stats()"
+  - command: bash
+    params: scripts/save.sh exp18_d2_r1
+  - command: bash
+    params: scripts/stop.sh

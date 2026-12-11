@@ -19,7 +19,7 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
-| Next step | EXP-17 closed (2026-12-11), §12 of `research/analyses/01-baseline-clock-vs-pbm.md`: OPT ceiling 61.1–64.3 % vs PBM-G ~54–55 % (moderate headroom, the Q1/Q6 micro stays); M6 inconclusive (+1.56 pp), reference stays PBM-G. Draft EXP-18 (which PBM-G decision loses pages reread within 1–10 s) awaits the user's approval |
+| Next step | EXP-18 closed (2026-12-11), §13 of `research/analyses/01-baseline-clock-vs-pbm.md`: by the criterion the target is whole-group eviction (category A 94.6 % of OPT-avoidable 1–10 s misses, but A is structural, 127/128); pages of groups brought down by a `seq` victim are 2× more often OPT-avoidable than `nr`; M6 out as a component (B −3 %). Draft EXP-19 (keep recently used pages of an evicted group, `pbm_group_keep_recent_ms`) awaits the user's approval |
 
 ## Operating protocol
 - **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
@@ -112,6 +112,17 @@ Plan: `Shared/research/plans/EXP-17-TETO-OPT-E-CONTROLE-M6.md`; analysis: §12 o
 - **Stop criterion:** G0 vs. old PBM-G binary +2.92 pp (driven by one 57.99 % round; old rounds differ 4.4 pp); judged noise, code diff reviewed (only observation refactoring plus M6 behind a GUC). No M6 number of Part A used as proof. Rule from now on: compare only inside one binary, interleaved, >= 3 rounds per arm.
 - Misses OPT avoids: 62 % are re-reads within 1-10 s that PBM-G evicts, 37 % re-reads within 10-60 s. n = 1 trace per policy.
 - Next: draft EXP-18 (which PBM-G decision loses pages re-read within 1-10 s) awaits the user's approval.
+
+### EXP-18 (2026-12-11): diagnosis of the misses the OPT avoids (which PBM-G decision loses re-read pages)
+Plan: `Shared/research/plans/EXP-18-DIAGNOSTICO-FALTAS-QUE-O-OPT-EVITA.md`; analysis: §13 of `research/analyses/01-baseline-clock-vs-pbm.md`. Execution #36 (`pbmg_2026_12_11_21_05`, commits `585a5f79b7` and `9b0e611a76`), arms D0 = PBM-G and D2 = PBM-G + M6, 1 round each, 4 streams, autopsy and trace on. Diagnosis only, no performance claim.
+
+- **Validation (plan §5) passed in both arms:** records with the miss bit vs. `found = 0` differ by -0.03 %; `aut_calls` equals the coded records; `aut_miss_first + sum(aut_reread_*)` equals `aut_calls`; OPT 61.57 % (D0) and 64.05 % (D2), inside 60 to 66 %.
+- **Categories (misses the OPT avoids, D0 / D2):** A whole group 3,895,195 (92.1 %) / 3,259,384 (92.5 %); E2 lost ghost 300,848 (7.1 %) / 236,683 (6.7 %); C nobody requests 0.5 % / 0.4 %; B early + late 0.3 % / 0.3 %.
+- **Decision by the criterion:** target of EXP-19 = whole-group eviction. Caveat (§13.3): share A is structural (127/128 = 99.22 % among classified misses, avoidable or not), so the criterion would fire on any result; design error of the plan, recorded.
+- **Real signal (§13.4):** a group brought down by a `seq` victim becomes a miss the OPT avoids in 63 % of cases vs. 33 % for `nr` (D0).
+- **M6:** category B fell only 3.0 % (11,255 to 10,915), below the 30 % cut; M6 stays out of the next policy. Late-B zero in D0 matches the doubled x128 shift (hypothesis, not yet confirmed in the code by PG-Dev).
+- Not verified: T1 (`test_pbm_state`), CPU cost under real load. n = 1 round per arm: design indication, not a paper result.
+- Next: draft EXP-19 (`pbm_group_keep_recent_ms`, arms K0/K2/K5, 3 interleaved rounds each) awaits the user's approval.
 
 ## Legacy experiments (before benchlab)
 
