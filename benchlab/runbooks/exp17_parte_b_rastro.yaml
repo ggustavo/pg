@@ -1,0 +1,53 @@
+name: exp17_parte_b_rastro
+description: |
+  EXP-17 parte B (trace and ceiling): version pbmg_2026_12_10_21_45 (PG-Dev trace build, commit fa29da9deb, branch exp/pbmg, trace build from
+  the PG-Dev, not yet compiled when this runbook was written). Workload tpch_micro --terminals 4.
+  Common parameters as EXP-16: shared_buffers=2560MB, random_page_cost=1.1, enable_seqscan=off,
+  pbm_evict_use_freq=off, pbm_evict_whole_block_group=on. Two rounds, sequential:
+  T-PBMG (default policy, trace in data/traces/exp17_tpbmg) and T-CLOCK (pbm_enabled=off,
+  trace in data/traces/exp17_tclock). Before stop.sh each round saves the relfilenode map
+  (user relations, relfilenode >= 16384) into the trace folder, and SHOW pbm_enabled into the
+  same folder (checks that -c pbm_enabled=off wins over the frozen pbmg.conf).
+  Time and CPU are not compared (tracing costs CPU). Offline trace_opt.py runs later, with
+  the machine idle.
+  Plan: research/plans/EXP-17-TETO-OPT-E-CONTROLE-M6.md (sections 7, 8, 13)
+
+actions:
+  # round 1/2: T-PBMG
+  - command: mkdir
+    params: -p /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tpbmg
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_21_45 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_debug_trace_dir=/var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tpbmg
+  - command: bash
+    params: scripts/sql.sh -At -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tpbmg/pbm_enabled.txt -c "SHOW pbm_enabled"
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/sql.sh -At -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tpbmg/relmap_user.txt -c "SELECT relfilenode FROM pg_class WHERE relkind IN ('r','i') AND relnamespace='public'::regnamespace"
+  - command: bash
+    params: scripts/sql.sh -At -F, -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tpbmg/relmap.csv -c "SELECT relfilenode, relname, relkind FROM pg_class WHERE relfilenode >= 16384 ORDER BY relfilenode"
+  - command: bash
+    params: scripts/save.sh exp17_b_tpbmg_r1
+  - command: bash
+    params: scripts/stop.sh
+  # round 2/2: T-CLOCK
+  - command: mkdir
+    params: -p /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tclock
+  - command: bash
+    params: scripts/restore.sh tpch_micro
+  - command: bash
+    params: scripts/start.sh pbmg_2026_12_10_21_45 -c shared_buffers=2560MB -c random_page_cost=1.1 -c enable_seqscan=off -c pbm_evict_use_freq=off -c pbm_evict_whole_block_group=on -c pbm_enabled=off -c pbm_debug_trace_dir=/var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tclock
+  - command: bash
+    params: scripts/sql.sh -At -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tclock/pbm_enabled.txt -c "SHOW pbm_enabled"
+  - command: bash
+    params: scripts/benchmark.sh tpch_micro --terminals 4
+  - command: bash
+    params: scripts/sql.sh -At -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tclock/relmap_user.txt -c "SELECT relfilenode FROM pg_class WHERE relkind IN ('r','i') AND relnamespace='public'::regnamespace"
+  - command: bash
+    params: scripts/sql.sh -At -F, -o /var/lib/openbot/OpenBot/Shared/pg/benchlab/data/traces/exp17_tclock/relmap.csv -c "SELECT relfilenode, relname, relkind FROM pg_class WHERE relfilenode >= 16384 ORDER BY relfilenode"
+  - command: bash
+    params: scripts/save.sh exp17_b_tclock_r1
+  - command: bash
+    params: scripts/stop.sh

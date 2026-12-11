@@ -19,7 +19,7 @@ New experiments run through **benchlab** (`benchlab/README.md`): runbooks, execu
 | Original PBM on PG14 | Isolated in `Shared/pg14_pbm/` (`REL_14_STABLE` `804a507922` vs. `pbm_part4` `4c71828682`, ports 5434/5435). Used only to validate the port, out of benchlab. Validated on YCSB-B (same −10.5 % gain and the same `bgwriter` stall) |
 | Frozen data packages | In `snapshots/`: `data_ycsb_scale_factor_1000`, `data_tpcc_scale_factor_10`, `data_tpch_scale_factor_1`, `data_tpch_micro_scale_factor_10`, `data_tpch_mixed_scale_factor_10`. Do not recreate without the user's request |
 | Consolidated results | `Shared/research/analyses/01-baseline-clock-vs-pbm.md` |
-| Next step | EXP-16 closed (2026-12-10): H16 discarded. Draft EXP-17 (isolate the scan-shift fix M6 on the PBM-G binary, plus an offline Belady ceiling) awaits the user's approval |
+| Next step | EXP-17 closed (2026-12-11), §12 of `research/analyses/01-baseline-clock-vs-pbm.md`: OPT ceiling 61.1–64.3 % vs PBM-G ~54–55 % (moderate headroom, the Q1/Q6 micro stays); M6 inconclusive (+1.56 pp), reference stays PBM-G. Draft EXP-18 (which PBM-G decision loses pages reread within 1–10 s) awaits the user's approval |
 
 ## Operating protocol
 - **Build (`PG-Dev`, `benchlab/scripts/compile.sh <algorithm> --description "..."`)**: one folder per algorithm in `algorithms/` (`new_algorithm.sh <name> [from]`); creates a named version with its UTC build time in `versions/`, freezing binaries, commit, branch, description and `benchlab/config/algorithms/<name>.conf`. Do not change `CATALOG_VERSION_NO`, to stay compatible with the frozen packages. Never run `make clean/distclean` or `make check` at the root of `PG19_BASE`.
@@ -102,6 +102,16 @@ Plan: `Shared/research/plans/EXP-16-PBM-GRUPO-COM-MEMORIA.md`; analysis: §11 of
 - **Step 1, PBM-G confirmed at 2/4/8 streams** vs. PBM (EXP-13): read requests −48 / −56 / −61 %, hit +0.3 / +1.0 / +1.2 pp, time and CPU −9 to −11 %. vs. CLOCK: hit +23 / +23 / +25 pp, time −0.6 / +1.4 / +1.0 %. PBM-G becomes the PBM reference.
 - **Step 2 (4 streams), H16 discarded:** G3 (group frequency + scan-shift fix) vs. PBM-G: hit +0.87 pp (55.7 vs. 54.9), below the +1 pp discard line; 1 of 3 rounds above the PBM-G maximum; re-reads of "nobody requests" pages −6.4 % per miss (target −20 %); CPU −3.5 %. Frequency alone (G1) ≈ +0.4 pp. Step 3 not run.
 - Open: the scan-shift fix (M6) may be worth ~+3 pp (post hoc, session effect not excluded). Queue: M13, M8, M12c drop; PBM-G stays. n = 1–3 per arm, no CI.
+
+### EXP-17 (2026-12-11): hit-ratio ceiling (Belady OPT) and interleaved M6 control, same micro-benchmark
+Plan: `Shared/research/plans/EXP-17-TETO-OPT-E-CONTROLE-M6.md`; analysis: §12 of `research/analyses/01-baseline-clock-vs-pbm.md`. Part B: execution #34 (`pbmg_2026_12_10_21_45`, commit `fa29da9deb`, test-only access trace). Part A: execution #35 (8 interleaved rounds). 4 streams, no PANIC/TRAP, `pbm.invariants` = 0.
+
+- **Trace validated:** simulated CLOCK 27.79 % vs. measured 27.77 %; 24,155,573 user accesses = counters (0 %).
+- **Ceiling:** OPT 64.31 % (PBM-G trace) and 61.11 % (CLOCK trace); LRU/CLOCK simulated ~33 % / ~28 %; compulsory-miss ceiling 95.4 %. Headroom of PBM-G to OPT: 6.3 to 9.5 pp vs. 54.86 % (moderate, the Q1/Q6 micro stays); 10.3 pp vs. the 54.02 % measured in the same round. Interleaving order across streams alone moves simulated CLOCK by +5.6 pp.
+- **M6 (scan-shift fix) inconclusive:** G2 vs. G0 +1.56 pp (54.41 vs. 52.85), CPU -0.7 %; smallest G2 round beats the largest G0 round by 0.02 pp. Reference stays PBM-G; M6 goes to limitations and is kept as an ablation arm.
+- **Stop criterion:** G0 vs. old PBM-G binary +2.92 pp (driven by one 57.99 % round; old rounds differ 4.4 pp); judged noise, code diff reviewed (only observation refactoring plus M6 behind a GUC). No M6 number of Part A used as proof. Rule from now on: compare only inside one binary, interleaved, >= 3 rounds per arm.
+- Misses OPT avoids: 62 % are re-reads within 1-10 s that PBM-G evicts, 37 % re-reads within 10-60 s. n = 1 trace per policy.
+- Next: draft EXP-18 (which PBM-G decision loses pages re-read within 1-10 s) awaits the user's approval.
 
 ## Legacy experiments (before benchlab)
 
